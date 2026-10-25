@@ -74,6 +74,10 @@ in the source distribution for its full text.
 #include "LibSensors.h"
 #endif
 
+#ifdef HAVE_EBPF
+#include "linux/LibBpf.h"
+#endif
+
 #ifndef O_PATH
 #define O_PATH         010000000 // declare for ancient glibc versions
 #endif
@@ -1068,7 +1072,7 @@ static int dropCapabilities(enum CapMode mode, ATTR_UNUSED bool keepEBPFCaps) {
    /* kprobe attachment via perf_event_open() needs CAP_SYS_ADMIN when
     * kernel.perf_event_paranoid exceeds the level CAP_PERFMON alone covers
     * (paranoid 3 is e.g. the default shipping in Debian). */
-#ifdef HAVE_EBPF
+#ifdef HAVE_EBPF_NETIO
    bool keepSysAdmin = false;
    int paranoid = 3;
    FILE* fp = fopen("/proc/sys/kernel/perf_event_paranoid", "r");
@@ -1095,7 +1099,7 @@ static int dropCapabilities(enum CapMode mode, ATTR_UNUSED bool keepEBPFCaps) {
 #ifdef HAVE_DELAYACCT
       KEEP(CAP_NET_ADMIN);      /* communicate over netlink socket for delay accounting */
 #endif
-#ifdef HAVE_EBPF
+#ifdef HAVE_EBPF_NETIO
       if (keepEBPFCaps) {
          if (keepSysAdmin)
             KEEP(CAP_SYS_ADMIN);   /* perf_event_open() kprobe attach requires it when perf_event_paranoid>2 */
@@ -1171,7 +1175,7 @@ static int dropCapabilities(enum CapMode mode, ATTR_UNUSED bool keepEBPFCaps) {
 }
 #endif
 
-#ifdef HAVE_EBPF
+#ifdef HAVE_EBPF_NETIO
 /* After the one-time eBPF load attempt the load-time capabilities are no
  * longer required: map lookup, iteration and deletion all go through the
  * already-open map file descriptor. */
@@ -1239,4 +1243,7 @@ void Platform_done(void) {
 
    NetLinkNet_done();
    NetMonitor_done();
+#ifdef HAVE_EBPF
+   LibBpf_done();
+#endif
 }
