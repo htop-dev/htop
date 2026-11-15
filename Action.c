@@ -522,6 +522,30 @@ static Htop_Reaction actionSetSchedPolicy(State* st) {
 
    return HTOP_REFRESH | HTOP_REDRAW_BAR | HTOP_KEEP_FOLLOWING;
 }
+
+static bool changeRealTimePriority(MainPanel* panel, int delta) {
+   bool anyTagged;
+   bool ok = MainPanel_foreachRow(panel, Scheduling_rowChangeRTPriority, (Arg) { .i = delta }, &anyTagged);
+   if (!ok)
+      beep();
+   return anyTagged;
+}
+
+static Htop_Reaction actionHigherRealTimePriority(State* st) {
+   if (!Action_writeableProcess(st))
+      return HTOP_OK;
+
+   bool changed = changeRealTimePriority(st->mainPanel, -1);
+   return changed ? HTOP_REFRESH : HTOP_OK;
+}
+
+static Htop_Reaction actionLowerRealTimePriority(State* st) {
+   if (!Action_writeableProcess(st))
+      return HTOP_OK;
+
+   bool changed = changeRealTimePriority(st->mainPanel, 1);
+   return changed ? HTOP_REFRESH : HTOP_OK;
+}
 #endif  /* SCHEDULER_SUPPORT */
 
 static Htop_Reaction actionKill(State* st) {
@@ -989,6 +1013,8 @@ void Action_setBindings(Htop_Action* keys) {
    keys['U'] = actionUntagAll;
 #ifdef SCHEDULER_SUPPORT
    keys['Y'] = actionSetSchedPolicy;
+   keys[KEY_F(35)] = actionLowerRealTimePriority;
+   keys[KEY_F(36)] = actionHigherRealTimePriority;
 #endif
    keys['Z'] = actionTogglePauseUpdate;
    keys['['] = actionLowerPriority;
