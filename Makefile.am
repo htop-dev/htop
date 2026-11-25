@@ -42,6 +42,7 @@ myhtopsources = \
 	CPUMeter.c \
 	CRT.c \
 	DateTimeMeter.c \
+	DetailsScreen.c \
 	DiskIOMeter.c \
 	DisplayOptionsPanel.c \
 	DynamicColumn.c \
@@ -107,6 +108,7 @@ myhtopheaders = \
 	CommandLine.h \
 	CommandScreen.h \
 	DateTimeMeter.h \
+	DetailsScreen.h \
 	Debug.h \
 	DiskIOMeter.h \
 	DisplayOptionsPanel.h \
