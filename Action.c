@@ -19,6 +19,7 @@ in the source distribution for its full text.
 #include "CRT.h"
 #include "CategoriesPanel.h"
 #include "CommandScreen.h"
+#include "DetailsScreen.h"
 #include "DynamicColumn.h"
 #include "EnvScreen.h"
 #include "FunctionBar.h"
@@ -604,6 +605,24 @@ static Htop_Reaction actionLsof(State* st) {
    return HTOP_REFRESH | HTOP_REDRAW_BAR;
 }
 
+static Htop_Reaction actionDetail(State* st) {
+   if (!Action_writeableProcess(st))
+      return HTOP_OK;
+
+   const Process* p = (Process*) Panel_getSelected((Panel*)st->mainPanel);
+   if (!p)
+      return HTOP_OK;
+
+   assert(Object_isA((const Object*) p, (const ObjectClass*) &Process_class));
+
+   DetailsScreen* ds = DetailsScreen_new(p);
+   InfoScreen_run((InfoScreen*)ds);
+   DetailsScreen_delete((Object*)ds);
+   clear();
+   CRT_enableDelay();
+   return HTOP_REFRESH | HTOP_REDRAW_BAR;
+}
+
 static Htop_Reaction actionShowLocks(State* st) {
    if (!Action_readableProcess(st))
       return HTOP_OK;
@@ -1000,6 +1019,7 @@ void Action_setBindings(Htop_Action* keys) {
    keys['b'] = actionBacktrace;
 #endif
    keys['c'] = actionTagAllChildren;
+   keys['d'] = actionDetail;
    keys['e'] = actionShowEnvScreen;
    keys['h'] = actionHelp;
    keys['k'] = actionKill;
