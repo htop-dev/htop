@@ -615,7 +615,7 @@ static Htop_Reaction actionDetail(State* st) {
 
    assert(Object_isA((const Object*) p, (const ObjectClass*) &Process_class));
 
-   DetailsScreen* ds = DetailsScreen_new(p);
+   DetailsScreen* ds = DetailsScreen_new(p, st->host);
    InfoScreen_run((InfoScreen*)ds);
    DetailsScreen_delete((Object*)ds);
    clear();

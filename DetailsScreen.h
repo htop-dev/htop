@@ -8,17 +8,20 @@ in the source distribution for its full text.
 */
 
 #include "InfoScreen.h"
+#include "Machine.h"
 #include "Object.h"
 #include "Process.h"
 
 typedef struct DetailsScreen_ {
    InfoScreen super;
    int statsWidth;
+   Machine* host;
+   pid_t pid;
 } DetailsScreen;
 
 extern const InfoScreenClass DetailsScreen_class;
 
-DetailsScreen* DetailsScreen_new(const Process* process);
+DetailsScreen* DetailsScreen_new(const Process* process, Machine* host);
 
 void DetailsScreen_delete(Object* this);
 
