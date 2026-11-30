@@ -1722,6 +1722,14 @@ m4_ifdef(
          [-Wnull-dereference],
          [AM_CFLAGS="$AM_CFLAGS -Wnull-dereference"]
       )
+
+      dnl Some C libraries use C11 _Generic in their headers even with
+      dnl -std=c99. Check for the positive warning so only compilers that
+      dnl know it are given the suppression flag.
+      AX_CHECK_COMPILE_FLAG(
+         [-Wc11-extensions],
+         [AM_CFLAGS="$AM_CFLAGS -Wno-c11-extensions"]
+      )
    ], [
       m4_warn(
          [syntax],
