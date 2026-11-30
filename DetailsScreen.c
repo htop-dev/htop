@@ -9,7 +9,11 @@ in the source distribution for its full text.
 
 #include "DetailsScreen.h"
 
+#include <limits.h>
+
 #include "Process.h"
+#include "ProcessTable.h"
+#include "RichString.h"
 
 static int computeStatisticNameWidth(void) {
    size_t max = 0;
@@ -25,9 +29,11 @@ static int computeStatisticNameWidth(void) {
    return result;
 }
 
-DetailsScreen* DetailsScreen_new(const Process* process) {
+DetailsScreen* DetailsScreen_new(const Process* process, Machine* host) {
    DetailsScreen* this = xCalloc(1, sizeof(DetailsScreen));
    Object_setClass(this, Class(DetailsScreen));
+   this->host = host;
+   this->pid = Process_getPid(process);
    this->statsWidth = computeStatisticNameWidth();
    char headerBuffer[256];
    xSnprintf(headerBuffer, 256, "%*s VALUE", this->statsWidth, "STATISTIC");
@@ -39,24 +45,86 @@ void DetailsScreen_delete(Object* this) {
 }
 
 static void DetailsScreen_draw(InfoScreen* this) {
-   InfoScreen_drawTitled(this, "Details of process %s", Process_getCommand(this->process));
+   InfoScreen_drawTitled(this, "Details of process %d - %s", ((DetailsScreen*) this)->pid, Process_getCommand(this->process));
+}
+
+static char* duplicateRichStringToChar(const RichString* in) {
+   size_t richStringIndex = 0;
+   while (RichString_getCharVal(*in, richStringIndex) == ' ')
+      richStringIndex++;
+
+   size_t bufferLength = (RichString_size(in) - richStringIndex + 1);
+   #ifdef HAVE_LIBNCURSESW
+   bufferLength *= MB_LEN_MAX;
+   #endif
+   char* buffer = xCalloc((bufferLength + 1), sizeof(char));
+
+   for (size_t i = 0; i < bufferLength; i++) {
+      #ifdef HAVE_LIBNCURSESW
+      size_t offset = wctomb(&buffer[i], RichString_getCharVal(*in, richStringIndex));
+      i += offset - 1;
+      #else
+      buffer[i] = RichString_getCharVal(*in, richStringIndex);
+      #endif
+      richStringIndex++;
+   }
+   return buffer;
+}
+
+static void addStatistic(InfoScreen* super, const char* name, const char* result) {
+   DetailsScreen* this = (DetailsScreen*) super;
+
+   char* entry = NULL;
+   xAsprintf(&entry, "%*s %s", this->statsWidth, name, result);
+   InfoScreen_addLine(super, entry);
+   free(entry);
 }
 
 static void DetailsScreen_scan(InfoScreen* super) {
-   DetailsScreen* this = (DetailsScreen*) super;
    Panel* panel = super->display;
+   DetailsScreen* this = (DetailsScreen*) super;
    int idx = Panel_getSelectedIndex(panel);
    Panel_prune(panel);
 
-   char* entry = NULL;
+   // Must reacquire instead of getting from super since Machine_scan could detect a killed process
+   // If the process is killed, super->process points to freed memory!
+   const Process* process = ProcessTable_findProcess((ProcessTable*) this->host->processTable, this->pid);
+   if (process == NULL) {
+      InfoScreen_addLine(super, "This process terminated or was killed.");
+      return;
+   }
+
+   RichString_begin(item);
+
+   const Row* row = (const Row*) process;
    for (int i = 1; i < LAST_PROCESSFIELD; i++) {
       if (!Process_fields[i].name)
          continue;
-      xAsprintf(&entry, "%*s %ld", this->statsWidth, Process_fields[i].name, strlen(Process_fields[i].name));
-      InfoScreen_addLine(super, entry);
-      free(entry);
+
+      switch (i) {
+         case COMM:
+            addStatistic(super, Process_fields[i].name, Process_getCommand(process));
+            break;
+         case USER:
+            if (process->user) {
+               addStatistic(super, Process_fields[i].name, process->user);
+            } else {
+               char* uidString;
+               xAsprintf(&uidString, "%d", process->st_uid);
+               addStatistic(super, Process_fields[i].name, uidString);
+               free(uidString);
+            }
+            break;
+         default:
+            As_Row(row)->writeField(row, &item, i);
+            char* extractedString = duplicateRichStringToChar(&item);
+            addStatistic(super, Process_fields[i].name, extractedString);
+            free(extractedString);
+            RichString_rewind(&item, RichString_size(&item));
+      }
    }
 
+   RichString_delete(&item);
    Vector_insertionSort(super->lines);
    Vector_insertionSort(panel->items);
    Panel_setSelected(panel, idx);
