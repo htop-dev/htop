@@ -1120,7 +1120,7 @@ void Process_updateExe(Process* this, const char* exe) {
 }
 
 void Process_updateCPUFieldWidths(float percentage) {
-   if (!isgreaterequal(percentage, 99.9F)) {
+   if (!isGreaterEqual(percentage, 99.9F)) {
       Row_updateFieldWidth(PERCENT_CPU, 4);
       Row_updateFieldWidth(PERCENT_NORM_CPU, 4);
       return;
