@@ -146,7 +146,7 @@ static void TraceScreen_updateTrace(InfoScreen* super) {
    fd_set fds;
    FD_ZERO(&fds);
    FD_SET(STDIN_FILENO, &fds);
-   if (this->strace_alive && fd_strace >= 0) {
+   if (fd_strace >= 0) {
       FD_SET(fd_strace, &fds);
    }
 
@@ -154,14 +154,23 @@ static void TraceScreen_updateTrace(InfoScreen* super) {
    int ready = select(MAXIMUM(STDIN_FILENO, fd_strace) + 1, &fds, NULL, NULL, &tv);
 
    char buffer[1025];
-   size_t nread = 0;
-   if (fd_strace >= 0 && ready > 0 && FD_ISSET(fd_strace, &fds))
-      nread = fread(buffer, 1, sizeof(buffer) - 1, this->strace);
+   ssize_t nread = 0;
+   if (fd_strace >= 0 && ready > 0 && FD_ISSET(fd_strace, &fds)) {
+      // Read directly so pending output remains visible to select().
+      do {
+         nread = read(fd_strace, buffer, sizeof(buffer) - 1);
+      } while (nread < 0 && errno == EINTR);
 
-   if (nread && this->tracing) {
+      if (nread == 0 || (nread < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+         fclose(this->strace);
+         this->strace = NULL;
+      }
+   }
+
+   if (nread > 0 && this->tracing) {
       const char* line = buffer;
       buffer[nread] = '\0';
-      for (size_t i = 0; i < nread; i++) {
+      for (size_t i = 0; i < (size_t)nread; i++) {
          if (buffer[i] == '\n') {
             buffer[i] = '\0';
             if (this->contLine) {
