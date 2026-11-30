@@ -117,7 +117,7 @@ static void BacktracePanel_displayHeader(BacktracePanel* this) {
 }
 
 static const char* getBasename(const char* path) {
-   char *lastSlash = strrchr(path, '/');
+   const char *lastSlash = strrchr(path, '/');
    return lastSlash ? lastSlash + 1 : path;
 }
 

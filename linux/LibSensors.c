@@ -437,7 +437,7 @@ void LibSensors_getCPUTemperatures(CPUData* cpus, unsigned int existingCPUs, uns
    if (coreTempCount > 0 && isNaN(data[0])) {
       double maxTemp = -HUGE_VAL;
       for (size_t i = 1; i <= existingCPUs; i++) {
-         if (isgreater(data[i], maxTemp)) {
+         if (isGreater(data[i], maxTemp)) {
             maxTemp = data[i];
             data[0] = data[i];
          }

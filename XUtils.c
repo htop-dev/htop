@@ -372,7 +372,7 @@ ssize_t full_write(int fd, const void* buf, size_t count) {
    NaN is considered "less than" any other floating point value (regardless of
    sign), and two NaNs are considered "equal" regardless of payload. */
 int compareRealNumbers(double a, double b) {
-   int result = isgreater(a, b) - isgreater(b, a);
+   int result = isGreater(a, b) - isGreater(b, a);
    if (result)
       return result;
    return !isNaN(a) - !isNaN(b);

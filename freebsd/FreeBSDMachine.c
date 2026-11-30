@@ -278,7 +278,7 @@ static inline void FreeBSDMachine_scanCPU(Machine* super) {
       if (super->settings->showCPUTemperature) {
          double maxTemp = -HUGE_VAL;
          for (unsigned int i = 1; i < maxcpu; i++) {
-            if (isgreater(this->cpus[i].temperature, maxTemp)) {
+            if (isGreater(this->cpus[i].temperature, maxTemp)) {
                maxTemp = this->cpus[i].temperature;
                this->cpus[0].temperature = maxTemp;
             }

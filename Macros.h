@@ -132,23 +132,42 @@ in the source distribution for its full text.
 #define IGNORE_WCASTQUAL_END
 #endif
 
+/* Wrappers around the isgreater() and isgreaterequal() comparisons. Prefer
+   the compiler builtins, as some C libraries implement the standard macros
+   using ==/!=, which trips -Wfloat-equal. */
+static inline bool isGreater(double x, double y) {
+#ifdef __GNUC__  // defined by GCC and Clang
+   return __builtin_isgreater(x, y);
+#else
+   return isgreater(x, y);
+#endif
+}
+
+static inline bool isGreaterEqual(double x, double y) {
+#ifdef __GNUC__  // defined by GCC and Clang
+   return __builtin_isgreaterequal(x, y);
+#else
+   return isgreaterequal(x, y);
+#endif
+}
+
 /* Cheaper function for checking NaNs. Unlike the standard isnan(), this may
    throw an FP exception on a "signaling NaN".
    (ISO/IEC TS 18661-1 and the C23 standard stated that isnan() throws no
    exceptions even with a "signaling NaN") */
 static inline bool isNaN(double x) {
-   return !isgreaterequal(x, x);
+   return !isGreaterEqual(x, x);
 }
 
 /* Checks if x >= 0.0 but returns false if x is NaN. Because IEEE 754 considers
    -0.0 == 0.0, this function treats both zeros as nonnegative. */
 static inline bool isNonnegative(double x) {
-   return isgreaterequal(x, 0.0);
+   return isGreaterEqual(x, 0.0);
 }
 
 /* Checks if x > 0.0 but returns false if x is NaN. */
 static inline bool isPositive(double x) {
-   return isgreater(x, 0.0);
+   return isGreater(x, 0.0);
 }
 
 /* This subtraction is used by Linux / NetBSD / OpenBSD for calculation of CPU usage items. */
