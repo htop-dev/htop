@@ -16,6 +16,7 @@ typedef struct DetailsScreen_ {
    InfoScreen super;
    Machine* host;
 
+   double lastUpdate;
    pid_t pid;
 
    int statsWidth;
