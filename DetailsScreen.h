@@ -17,6 +17,7 @@ typedef struct DetailsScreen_ {
    int statsWidth;
    Machine* host;
    pid_t pid;
+   double lastUpdate;
 } DetailsScreen;
 
 extern const InfoScreenClass DetailsScreen_class;
