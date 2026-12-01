@@ -10,11 +10,14 @@ in the source distribution for its full text.
 #include "DetailsScreen.h"
 
 #include <limits.h>
+#include <stdint.h>
 
 #include "Object.h"
+#include "Platform.h"
 #include "Process.h"
 #include "ProcessTable.h"
 #include "RichString.h"
+#include "Settings.h"
 #include "XUtils.h"
 
 static int computeStatisticNameWidth(void) {
@@ -31,7 +34,7 @@ static int computeStatisticNameWidth(void) {
    return result;
 }
 
-DetailsScreen* DetailsScreen_new(const Process* process, Machine* host) {
+DetailsScreen* DetailsScreen_new(const Process* process, Machine* host, bool pauseUpdates) {
    DetailsScreen* this = AllocThis(DetailsScreen);
    this->host = host;
    this->statsWidth = computeStatisticNameWidth();
@@ -39,6 +42,11 @@ DetailsScreen* DetailsScreen_new(const Process* process, Machine* host) {
 
    this->commandString = xStrdup(Process_getCommand(process));
    String_stripControlChars(this->commandString);
+
+   this->doUpdates = !pauseUpdates;
+
+   Platform_gettime_realtime(&host->realtime, &host->realtimeMs);
+   this->lastUpdate = ((double)host->realtime.tv_sec * 10) + ((double)host->realtime.tv_nsec / 100000000L);
 
    char* headerBuffer;
    xAsprintf(&headerBuffer, "%*s VALUE", this->statsWidth, "STATISTIC");
@@ -96,12 +104,22 @@ static void DetailsScreen_scan(InfoScreen* super) {
    int idx = Panel_getSelectedIndex(panel);
    const int currentScrollV = panel->scrollV;
    Panel_prune(panel);
+   Vector_prune(super->lines);
+
+   if (this->doUpdates) {
+      uint32_t oldFlags = this->host->settings->ss->flags;
+      this->host->settings->ss->flags = UINT32_MAX;
+      Machine_scan(this->host);
+      Machine_scanTables(this->host);
+      this->host->settings->ss->flags = oldFlags;
+   }
 
    // Must reacquire instead of getting from super since Machine_scan could detect a killed process
    // If the process is killed, super->process points to freed memory!
    super->process = ProcessTable_findProcess((ProcessTable*) this->host->processTable, this->pid);
    if (super->process == NULL) {
       InfoScreen_addLine(super, "This process terminated or was killed.");
+      this->doUpdates = false;
       return;
    }
 
@@ -147,11 +165,31 @@ static void DetailsScreen_scan(InfoScreen* super) {
    panel->scrollV = currentScrollV;
 }
 
+static void DetailsScreen_update(InfoScreen* super) {
+   DetailsScreen* this = (DetailsScreen*) super;
+   if (!this->doUpdates)
+      return;
+
+   Machine* host = this->host;
+   Platform_gettime_realtime(&host->realtime, &host->realtimeMs);
+   double newTime = ((double)host->realtime.tv_sec * 10) + ((double)host->realtime.tv_nsec / 100000000L);
+   double timeSinceUpdate = newTime - this->lastUpdate;
+
+   // Negative time since -> newTime < lastUpdate -> something strange happened to the clock
+   // Trigger a refresh in this case so we can get regular updates back on track
+   if (timeSinceUpdate < 0 || timeSinceUpdate > host->settings->delay) {
+      this->lastUpdate = newTime;
+      InfoScreen_scan(super);
+      InfoScreen_draw(super);
+   }
+}
+
 const InfoScreenClass DetailsScreen_class = {
    .super = {
       .extends = Class(Object),
       .delete = DetailsScreen_delete
    },
    .scan = DetailsScreen_scan,
-   .draw = DetailsScreen_draw
+   .draw = DetailsScreen_draw,
+   .update = DetailsScreen_update,
 };

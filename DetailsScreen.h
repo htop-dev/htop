@@ -16,6 +16,8 @@ typedef struct DetailsScreen_ {
    InfoScreen super;
    Machine* host;
 
+   bool doUpdates;
+   double lastUpdate;
    pid_t pid;
    char* commandString;
 
@@ -24,7 +26,7 @@ typedef struct DetailsScreen_ {
 
 extern const InfoScreenClass DetailsScreen_class;
 
-DetailsScreen* DetailsScreen_new(const Process* process, Machine* host);
+DetailsScreen* DetailsScreen_new(const Process* process, Machine* host, bool pauseUpdates);
 
 void DetailsScreen_delete(Object* this);
 
