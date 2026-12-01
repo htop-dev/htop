@@ -12,13 +12,27 @@ in the source distribution for its full text.
 #include <limits.h>
 #include <stdint.h>
 
+#include "DynamicColumn.h"
 #include "Platform.h"
 #include "Process.h"
 #include "ProcessTable.h"
 #include "RichString.h"
 #include "Settings.h"
 
-static int computeStatisticNameWidth(void) {
+static void checkDynamicNameWidth(ht_key_t ATTR_UNUSED key, void* value, void* maxToUpdate) {
+   size_t* result = maxToUpdate;
+   DynamicColumn* column = value;
+
+   const char* willDisplay = column->heading ? column->heading : column->name;
+   size_t current = 0;
+   if (willDisplay != NULL)
+      current = strlen(willDisplay);
+
+   if (current > *result)
+      *result = current;
+}
+
+static int computeStatisticNameWidth(const Machine* host) {
    size_t max = 0;
    for (int i = 1; i < LAST_PROCESSFIELD; i++) {
       if (!Process_fields[i].name)
@@ -28,8 +42,10 @@ static int computeStatisticNameWidth(void) {
       if (current > max)
          max = current;
    }
-   int result = (int) max;
-   return result;
+
+   Hashtable_foreach(host->settings->dynamicColumns, checkDynamicNameWidth, &max);
+
+   return (int) max;
 }
 
 DetailsScreen* DetailsScreen_new(const Process* process, Machine* host) {
@@ -37,7 +53,7 @@ DetailsScreen* DetailsScreen_new(const Process* process, Machine* host) {
    Object_setClass(this, Class(DetailsScreen));
    this->host = host;
    this->pid = Process_getPid(process);
-   this->statsWidth = computeStatisticNameWidth();
+   this->statsWidth = computeStatisticNameWidth(host);
 
    Platform_gettime_realtime(&host->realtime, &host->realtimeMs);
    this->lastUpdate = ((double)host->realtime.tv_sec * 10) + ((double)host->realtime.tv_nsec / 100000000L);
@@ -85,6 +101,20 @@ static void addStatistic(InfoScreen* super, const char* name, const char* result
    xAsprintf(&entry, "%*s %s", this->statsWidth, name, result);
    InfoScreen_addLine(super, entry);
    free(entry);
+}
+
+static void addDynamicColumn(ht_key_t key, void* value, void* infoScreen) {
+   InfoScreen* super = infoScreen;
+   DynamicColumn* column = value;
+   const char* label = column->heading ? column->heading : column->name;
+   RichString_begin(item);
+
+   DynamicColumn_writeField(super->process, &item, key);
+   char* extractedString = duplicateRichStringToChar(&item);
+   addStatistic(super, label, extractedString);
+
+   free(extractedString);
+   RichString_delete(&item);
 }
 
 static void DetailsScreen_scan(InfoScreen* super) {
@@ -137,6 +167,8 @@ static void DetailsScreen_scan(InfoScreen* super) {
             RichString_rewind(&item, RichString_size(&item));
       }
    }
+
+   Hashtable_foreach(this->host->settings->dynamicColumns, addDynamicColumn, super);
 
    RichString_delete(&item);
    Vector_insertionSort(super->lines);
