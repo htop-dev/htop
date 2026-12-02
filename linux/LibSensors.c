@@ -12,6 +12,7 @@ in the source distribution for its full text.
 #ifdef HAVE_SENSORS_SENSORS_H
 
 #include <assert.h>
+#include <ctype.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <limits.h>
@@ -132,6 +133,31 @@ int LibSensors_reload(void) {
    return sym_sensors_init(NULL);
 }
 
+/*
+ * Parse per-core thermal zone names as used e.g. on Qualcomm Snapdragon SoCs:
+ *   "cpu<N>_thermal"        (e.g. Snapdragon 8cx)
+ *   "cpu<N>_top_thermal", "cpu<N>_middle_thermal", "cpu<N>_bottom_thermal"
+ *                          (e.g. Snapdragon 8 Gen 3)
+ * Returns the CPU number N, or -1 if the name does not match.
+ */
+static int LibSensors_cpuThermalZoneID(const char* prefix) {
+   if (!String_startsWith(prefix, "cpu") || !isdigit((unsigned char)prefix[3]))
+      return -1;
+
+   char* end;
+   const unsigned long cpu = strtoul(prefix + 3, &end, 10);
+   if (cpu >= INT_MAX)
+      return -1;
+
+   if (String_eq(end, "_thermal") ||
+       String_eq(end, "_top_thermal") ||
+       String_eq(end, "_middle_thermal") ||
+       String_eq(end, "_bottom_thermal"))
+      return (int)cpu;
+
+   return -1;
+}
+
 static int tempDriverPriority(const sensors_chip_name* chip) {
    static const struct TempDriverDefs {
       const char* prefix;
@@ -149,15 +175,6 @@ static int tempDriverPriority(const sensors_chip_name* chip) {
       { "bigcore2_thermal",   0 },
       /* Rockchip RK3566 */
       { "soc_thermal",        0 },
-      /* Snapdragon 8cx */
-      { "cpu0_thermal",       0 },
-      { "cpu1_thermal",       0 },
-      { "cpu2_thermal",       0 },
-      { "cpu3_thermal",       0 },
-      { "cpu4_thermal",       0 },
-      { "cpu5_thermal",       0 },
-      { "cpu6_thermal",       0 },
-      { "cpu7_thermal",       0 },
       /* Amlogic S905W */
       { "scpi_sensors",       0 },
       /* Snapdragon 410 */
@@ -170,6 +187,10 @@ static int tempDriverPriority(const sensors_chip_name* chip) {
    for (size_t i = 0; i < ARRAYSIZE(tempDrivers); i++)
       if (String_eq(chip->prefix, tempDrivers[i].prefix))
          return tempDrivers[i].priority;
+
+   /* Per-core thermal zones, e.g. Snapdragon */
+   if (LibSensors_cpuThermalZoneID(chip->prefix) >= 0)
+      return 0;
 
    return -1;
 }
@@ -250,6 +271,8 @@ void LibSensors_getCPUTemperatures(CPUData* cpus, unsigned int existingCPUs, uns
 
       int physicalID = 0;
 
+      const int cpuZoneID = LibSensors_cpuThermalZoneID(chip->prefix);
+
       int m = 0;
       for (const sensors_feature* feature = sym_sensors_get_features(chip, &m); feature; feature = sym_sensors_get_features(chip, &m)) {
          if (feature->type != SENSORS_FEATURE_TEMP)
@@ -274,14 +297,21 @@ void LibSensors_getCPUTemperatures(CPUData* cpus, unsigned int existingCPUs, uns
          if (r != 0)
             continue;
 
-         if (existingCPUs == 8) {
-            /* Map temperature values to Snapdragon 8cx cores */
-            if (String_startsWith(chip->prefix, "cpu") && chip->prefix[3] >= '0' && chip->prefix[3] <= '7' && String_eq(chip->prefix + 4, "_thermal")) {
-               data[1 + chip->prefix[3] - '0'] = temp;
-               coreTempCount++;
-               continue;
+         /* Map per-core thermal zones to their core, using the hottest zone if a core has several */
+         if (cpuZoneID >= 0) {
+            if ((unsigned int)cpuZoneID < existingCPUs) {
+               const size_t i = 1 + (size_t)cpuZoneID;
+               if (isNaN(data[i])) {
+                  data[i] = temp;
+                  coreTempCount++;
+               } else {
+                  data[i] = MAXIMUM(data[i], temp);
+               }
             }
+            continue;
+         }
 
+         if (existingCPUs == 8) {
             /* Map temperature values to Rockchip cores
              *
              *   littlecore -> cores 1..4
