@@ -416,7 +416,7 @@ void LibSensors_getCPUTemperatures(CPUData* cpus, unsigned int existingCPUs, uns
    }
 
    /* Adjust data for chips not providing a platform temperature */
-   if (coreTempCount + 1 == activeCPUs || coreTempCount + 1 == activeCPUs / 2) {
+   if (!isNaN(data[0]) && (coreTempCount + 1 == activeCPUs || coreTempCount + 1 == activeCPUs / 2)) {
       memmove(&data[1], &data[0], existingCPUs * sizeof(*data));
       data[0] = NAN;
       coreTempCount++;
