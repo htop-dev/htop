@@ -523,6 +523,14 @@ profile:
 debug:
 	$(MAKE) all AM_CPPFLAGS="-ggdb3 -Og" CFLAGS="`printf ' %s ' "$(CFLAGS)"|sed -E 's#[[:space:]]-O[^[:space:]]+[[:space:]]# #g'` -ggdb3 -Og"
 
+check-local:
+	HTOP='$(abs_top_builddir)/$(bin_PROGRAMS)' \
+	$(SHELL) '$(srcdir)/tests/run-tests.sh'
+
+EXTRA_DIST += \
+	tests/README.md \
+	$(srcdir)/tests/*.sh
+
 coverage:
 	$(MAKE) all AM_CPPFLAGS="-fprofile-arcs -ftest-coverage" AM_LDFLAGS="-lgcov"
 

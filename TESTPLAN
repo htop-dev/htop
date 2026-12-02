@@ -1,3 +1,8 @@
+Manual QA checklist for interactive htop features.
+
+Automated coverage of the command-line interface and headless runs lives in
+`tests/`; run it with `make check` or `./tests/run-tests.sh` (see
+`tests/README.md`). This file remains for checks that require a real terminal.
 
 Main screen:
 

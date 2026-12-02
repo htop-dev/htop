@@ -33,6 +33,18 @@ a first orientation to go by when contributing to this repository.
 The details of the coding style as well as what to take care about with your
 contributions can be found in our [style guide](docs/styleguide.md).
 
+Testing
+-------
+
+After building, run the automated test suite with:
+
+    make check
+
+The suite lives in [tests/](tests/) and can also be run directly with
+`./tests/run-tests.sh`. It covers the command-line interface and headless run
+smoke tests. Checks that require an interactive terminal are listed in
+[TESTPLAN](TESTPLAN).
+
 Pull Requests
 -------------
 
