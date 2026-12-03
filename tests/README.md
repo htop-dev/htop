@@ -27,7 +27,7 @@ To test a different binary:
 |---|---|
 | `HTOP` | Binary to test. Defaults to `../htop` relative to this directory. |
 | `HTOP_TEST_LONG` | Set to `1` to include the longer `-d 1 -n 50` smoke run. |
-| `HTOP_TEST_CONFIG` | Optional htoprc copied into the temporary `HTOPRC` for each run. |
+| `HTOP_TEST_CONFIG` | Optional htoprc copied into the temporary `HTOPRC` for each run. It must be readable; an unreadable path is an error. |
 | `HTOP_TEST_TERM` | `TERM` value for test runs. Defaults to `xterm`. |
 | `HTOP_TEST_KEEP` | Set to `1` to keep the temp directory when a test fails. |
 

@@ -25,6 +25,14 @@ test_lib_init() {
       printf 'error: cannot create a temporary directory\n' >&2
       exit 1
    }
+   trap 'test_lib_cleanup' 0
+   trap 'exit 1' 1 2 15
+
+   if [ -n "${HTOP_TEST_CONFIG:-}" ] && [ ! -r "$HTOP_TEST_CONFIG" ]; then
+      printf 'error: HTOP_TEST_CONFIG is not readable: %s\n' "$HTOP_TEST_CONFIG" >&2
+      exit 1
+   fi
+
    TEST_HOME=$TEST_TMPDIR/home
    TEST_STDOUT=$TEST_TMPDIR/stdout
    TEST_STDERR=$TEST_TMPDIR/stderr
@@ -55,9 +63,6 @@ test_lib_init() {
    TEST_STATUS=0
    TEST_CMD=
    HTOP_RUN_ENV=
-
-   trap 'test_lib_cleanup' 0
-   trap 'exit 1' 1 2 15
 }
 
 test_lib_cleanup() {
@@ -119,12 +124,7 @@ htop_run() {
 
    : >"$TEST_HOME/htoprc"
    if [ -n "${HTOP_TEST_CONFIG:-}" ]; then
-      if [ -r "$HTOP_TEST_CONFIG" ]; then
-         cp "$HTOP_TEST_CONFIG" "$TEST_HOME/htoprc"
-      else
-         printf 'warning: HTOP_TEST_CONFIG is not readable: %s\n' \
-            "$HTOP_TEST_CONFIG" >&2
-      fi
+      cp "$HTOP_TEST_CONFIG" "$TEST_HOME/htoprc"
    fi
 
 # shellcheck disable=SC2086  # HTOP_RUN_ENV is a list of VAR=VALUE assignments
@@ -156,21 +156,21 @@ assert_status() {
    _expected=$1
    if [ "$TEST_STATUS" -ne "$_expected" ]; then
       _diag "expected exit status $_expected, got $TEST_STATUS"
-      return 1
+      exit 1
    fi
 }
 
 assert_stdout_contains() {
    if ! grep -F -e "$1" "$TEST_STDOUT" >/dev/null 2>&1; then
       _diag "stdout does not contain: $1"
-      return 1
+      exit 1
    fi
 }
 
 assert_stderr_contains() {
    if ! grep -F -e "$1" "$TEST_STDERR" >/dev/null 2>&1; then
       _diag "stderr does not contain: $1"
-      return 1
+      exit 1
    fi
 }
 
