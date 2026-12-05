@@ -104,6 +104,9 @@ void InfoScreen_run(InfoScreen* this) {
    bool looping = true;
    while (looping) {
 
+      if(As_InfoScreen(this)->update)
+         InfoScreen_update(this);
+
       Panel_draw(panel, false, true, true, false);
       IncSet_drawBar(this->inc, CRT_colors[FUNCTION_BAR]);
       FunctionBar_setLabel(this->display->defaultBar, KEY_F(4), this->inc->filtering ? "FILTER " : "Filter ");
