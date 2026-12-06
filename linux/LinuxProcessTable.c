@@ -841,6 +841,10 @@ static bool LinuxProcessTable_readStatmFile(LinuxProcess* process, openat_arg_t 
    if (mainTask) {
       process->super.m_virt     = mainTask->super.m_virt;
       process->super.m_resident = mainTask->super.m_resident;
+      process->m_share          = mainTask->m_share;
+      process->m_priv           = mainTask->m_priv;
+      process->m_trs            = mainTask->m_trs;
+      process->m_drs            = mainTask->m_drs;
       return true;
    }
 
@@ -1070,6 +1074,7 @@ static void LinuxProcessTable_readOomData(LinuxProcess* process, openat_arg_t pr
 static void LinuxProcessTable_readAutogroup(LinuxProcess* process, openat_arg_t procFd, const LinuxProcess* mainTask) {
    if (mainTask) {
       process->autogroup_id = mainTask->autogroup_id;
+      process->autogroup_nice = mainTask->autogroup_nice;
       return;
    }
 
@@ -1571,13 +1576,6 @@ static bool LinuxProcessTable_recurseProcTree(LinuxProcessTable* this, openat_ar
       proc->isUserlandThread = Process_getPid(proc) != Process_getThreadGroup(proc);
       assert(proc->isUserlandThread == (mainTask != NULL));
 
-      if (!mainTask) {
-         // As the list of tasks/threads is presented as a flat view in procfs
-         // below each directories main entry, it makes no sense to
-         // look for further directories that will not be there.
-         LinuxProcessTable_recurseProcTree(this, procFd, lhost, "task", lp);
-      }
-
       /*
        * These conditions will not trigger on first occurrence, cause we need to
        * add the process to the ProcessTable and do all one time scans
@@ -1601,6 +1599,8 @@ static bool LinuxProcessTable_recurseProcTree(LinuxProcessTable* this, openat_ar
          continue;
       }
       if (preExisting && hideRunningInContainer && proc->isRunningInContainer == TRI_ON) {
+         if (!mainTask)
+            LinuxProcessTable_recurseProcTree(this, procFd, lhost, "task", lp);
          proc->super.updated = true;
          proc->super.show = false;
          Compat_openatArgClose(procFd);
@@ -1792,6 +1792,7 @@ static bool LinuxProcessTable_recurseProcTree(LinuxProcessTable* this, openat_ar
       if (ss->flags & PROCESS_FLAG_LINUX_GPU || GPUMeter_active()) {
          if (mainTask) {
             lp->gpu_time = mainTask->gpu_time;
+            lp->gpu_percent = mainTask->gpu_percent;
          } else {
             GPU_readProcessData(this, lp, procFd);
          }
@@ -1804,6 +1805,15 @@ static bool LinuxProcessTable_recurseProcTree(LinuxProcessTable* this, openat_ar
       if (!proc->cmdline && statCommand[0] &&
           (proc->state == ZOMBIE || Process_isKernelThread(proc) || settings->showThreadNames)) {
          Process_updateCmdline(proc, statCommand, 0, strlen(statCommand));
+      }
+
+      if (!mainTask) {
+         // As the list of tasks/threads is presented as a flat view in procfs
+         // below each directories main entry, it makes no sense to
+         // look for further directories that will not be there.
+         // Done last so that the threads can copy the process-shared data
+         // that has just been gathered for the main task.
+         LinuxProcessTable_recurseProcTree(this, procFd, lhost, "task", lp);
       }
 
       proc->super.updated = true;
