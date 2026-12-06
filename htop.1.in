@@ -882,7 +882,8 @@ build time and embedded into the binary.
 
 Summary: build time dependency on
 .B libbpf
-C header files and clang or bpf-unknown-none-gcc, optional runtime dependency
+C header files and clang or the GCC BPF cross-compiler (bpf-unknown-none-gcc
+or bpf-gcc), optional runtime dependency
 on
 .B libbpf
 via dynamic loading.
