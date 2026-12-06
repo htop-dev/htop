@@ -241,8 +241,9 @@ static void addNewScreen(Panel* super) {
 static HandlerResult ScreensPanel_eventHandlerNormal(Panel* super, int ch) {
    ScreensPanel* const this = (ScreensPanel*) super;
 
-   /* Panel_remove and Panel_insert unset prevSelected; there is no old focus then */
-   const void* oldFocus = super->prevSelected >= 0 ? Panel_get(super, super->prevSelected) : NULL;
+   const void* oldFocus = NULL;
+   if (super->prevSelected >= 0 && super->prevSelected < Panel_size(super))
+      oldFocus = Panel_get(super, super->prevSelected);
    bool shouldRebuildArray = false;
    HandlerResult result = IGNORED;
 
