@@ -1745,7 +1745,7 @@ AC_ARG_ENABLE(
    [ebpf],
    [AS_HELP_STRING(
       [--enable-ebpf],
-      [check the build prerequisites of the eBPF based features (libbpf headers and clang or the bpf-unknown-none-gcc cross-compiler); adds no runtime behaviour by itself, see --enable-ebpf-netio and --enable-ebpf-procmon @<:@default=check@:>@]
+      [check the build prerequisites of the eBPF based features (libbpf headers and clang or the bpf-unknown-none-gcc/bpf-gcc cross-compiler); adds no runtime behaviour by itself, see --enable-ebpf-netio and --enable-ebpf-procmon @<:@default=check@:>@]
    )],
    [],
    [enable_ebpf=check]
@@ -1795,7 +1795,7 @@ case "$enable_ebpf_procmon" in
       ;;
 esac
 AC_PATH_PROG([CLANG], [clang], [], [$PATH])
-AC_PATH_PROG([BPF_CC], [bpf-unknown-none-gcc], [], [$PATH])
+AC_PATH_PROGS([BPF_CC], [bpf-unknown-none-gcc bpf-gcc], [], [$PATH])
 case "$enable_ebpf" in
    no)
       ;;
@@ -1813,7 +1813,7 @@ case "$enable_ebpf" in
       ;;
    yes)
       if test -z "$CLANG" && test -z "$BPF_CC"; then
-         AC_MSG_ERROR([cannot find required tool clang or bpf-unknown-none-gcc for --enable-ebpf])
+         AC_MSG_ERROR([cannot find required tool clang, bpf-unknown-none-gcc or bpf-gcc for --enable-ebpf])
       fi
       AC_CHECK_HEADERS([bpf/libbpf.h], [], [AC_MSG_ERROR([cannot find required header file bpf/libbpf.h])])
       ;;
@@ -1825,7 +1825,8 @@ if test "$enable_ebpf" = yes; then
    AC_DEFINE([HAVE_EBPF], [1], [Define if the build prerequisites of the eBPF based features are available.])
 
    # Select the compiler for the eBPF program: clang with -target bpf, or the
-   # GCC BPF cross-compiler bpf-unknown-none-gcc (e.g. Debian's gcc-bpf).
+   # GCC BPF cross-compiler (bpf-unknown-none-gcc, or bpf-gcc as shipped by
+   # Debian's gcc-bpf).
    if test -n "$CLANG"; then
       HTop_BPF_CC="$CLANG"
       htop_bpf_cc_flags="-target bpf"
@@ -1857,6 +1858,12 @@ if test "$enable_ebpf" = yes; then
       HTOP_BPF_INCLUDES="-I/usr/include/$GCC_MULTIARCH"
    else
       HTOP_BPF_INCLUDES=""
+   fi
+   if test -z "$CLANG"; then
+      # The GCC BPF cross-compiler does not search the host's /usr/include
+      # either, where linux/bpf.h and the libbpf headers are installed.
+      # Search it last so the compiler's own freestanding headers win.
+      HTOP_BPF_INCLUDES="-idirafter /usr/include $HTOP_BPF_INCLUDES"
    fi
    AC_SUBST([HTOP_BPF_INCLUDES])
 
