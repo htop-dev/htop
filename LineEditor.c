@@ -27,6 +27,7 @@ void LineEditor_initWithMax(LineEditor* this, size_t maxLen) {
    this->cursor = 0;
    this->scroll = 0;
    this->maxLen = (maxLen > 0 && maxLen <= LINEEDITOR_MAX) ? maxLen : LINEEDITOR_MAX;
+   this->replaceOnType = false;
 }
 
 void LineEditor_reset(LineEditor* this) {
@@ -34,6 +35,7 @@ void LineEditor_reset(LineEditor* this) {
    this->len = 0;
    this->cursor = 0;
    this->scroll = 0;
+   this->replaceOnType = false;
 }
 
 void LineEditor_setText(LineEditor* this, const char* text) {
@@ -45,6 +47,11 @@ void LineEditor_setText(LineEditor* this, const char* text) {
    this->len = strnlen(this->buffer, this->maxLen);
    this->cursor = this->len;
    this->scroll = 0;
+   this->replaceOnType = false;
+}
+
+void LineEditor_setReplaceOnType(LineEditor* this, bool replace) {
+   this->replaceOnType = replace;
 }
 
 /* Move cursor left by one character */
@@ -116,6 +123,9 @@ static bool insertChar(LineEditor* this, char ch) {
 }
 
 bool LineEditor_handleKey(LineEditor* this, int ch) {
+   bool replaceOnType = this->replaceOnType;
+   this->replaceOnType = false;
+
    switch (ch) {
       case KEY_LEFT:
       case KEY_CTRL('B'):
@@ -188,6 +198,8 @@ bool LineEditor_handleKey(LineEditor* this, int ch) {
 
       default:
          if (ch > 0 && ch < 256 && isprint((unsigned char)ch)) {
+            if (replaceOnType)
+               LineEditor_reset(this);
             return insertChar(this, (char)ch);
          }
          return false;
@@ -240,4 +252,5 @@ void LineEditor_click(LineEditor* this, int clickX, int fieldStartX) {
    if (newCursor > this->len)
       newCursor = this->len;
    this->cursor = newCursor;
+   this->replaceOnType = false;
 }

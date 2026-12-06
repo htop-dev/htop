@@ -147,15 +147,8 @@ renameFinish:
          if (this->renamingNewItem) {
             // If canceling a newly created item, delete it
             Panel_remove(super, Panel_getSelectedIndex(super));
-            // Rebuild with the updated selection after removal. The column
-            // panels still hold the settings of the item Panel_remove deleted.
+            // Rebuild with the updated selection after removal
             rebuildSettingsArray(super, Panel_getSelectedIndex(super));
-            ScreenListItem* focus = (ScreenListItem*) Panel_getSelected(super);
-            if (focus) {
-               Hashtable* dynamicColumns = this->settings->dynamicColumns;
-               ColumnsPanel_fill(this->columns, focus->ss, dynamicColumns);
-               AvailableColumnsPanel_fill(this->availableColumns, focus->ss->dynamic, dynamicColumns);
-            }
          }
 
          this->renamingNewItem = false;
@@ -183,7 +176,7 @@ renameFinish:
    return HANDLED;
 }
 
-static void startRenaming(Panel* super) {
+static void startRenaming(Panel* super, bool replaceOnType) {
    ScreensPanel* const this = (ScreensPanel*) super;
 
    ListItem* item = (ListItem*) Panel_getSelected(super);
@@ -198,6 +191,8 @@ static void startRenaming(Panel* super) {
    /* Initialise the line editor with the current name (limited to SCREEN_NAME_LEN - 1 chars) */
    LineEditor_initWithMax(&this->editor, SCREEN_NAME_LEN - 1);
    LineEditor_setText(&this->editor, name);
+   /* A newly added screen's placeholder name is replaced by the first typed character */
+   LineEditor_setReplaceOnType(&this->editor, replaceOnType);
    /* Point the item's value at the editor buffer so Panel draws it live */
    item->value = LineEditor_getText(&this->editor);
    Panel_setSelectionColor(super, PANEL_EDIT);
@@ -286,7 +281,7 @@ static HandlerResult ScreensPanel_eventHandlerNormal(Panel* super, int ch) {
       case KEY_CTRL('R'):
       case KEY_RECLICK:
          this->renamingNewItem = false;
-         startRenaming(super);
+         startRenaming(super, false);
          result = HANDLED;
          break;
       case KEY_F(5):
@@ -295,7 +290,7 @@ static HandlerResult ScreensPanel_eventHandlerNormal(Panel* super, int ch) {
             break;
          addNewScreen(super);
          this->renamingNewItem = true;
-         startRenaming(super);
+         startRenaming(super, true);
          shouldRebuildArray = true;
          result = HANDLED;
          break;

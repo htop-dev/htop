@@ -273,7 +273,7 @@ renameFinish:
    return HANDLED;
 }
 
-static void startRenaming(Panel* super) {
+static void startRenaming(Panel* super, bool replaceOnType) {
    ScreenNamesPanel* const this = (ScreenNamesPanel*) super;
 
    ListItem* item = (ListItem*) Panel_getSelected(super);
@@ -286,6 +286,8 @@ static void startRenaming(Panel* super) {
    this->saved = name;
    LineEditor_initWithMax(&this->editor, SCREEN_NAME_LEN - 1);
    LineEditor_setText(&this->editor, name);
+   /* A newly added screen's placeholder name is replaced by the first typed character */
+   LineEditor_setReplaceOnType(&this->editor, replaceOnType);
    item->value = LineEditor_getText(&this->editor);
    Panel_setSelectionColor(super, PANEL_EDIT);
    super->selectedLen = LineEditor_getCursor(&this->editor);
@@ -329,7 +331,7 @@ static HandlerResult ScreenNamesPanel_eventHandlerNormal(Panel* super, int ch) {
       case KEY_F(5):
       case KEY_CTRL('N'):
          addNewScreen(super, this->ds);
-         startRenaming(super);
+         startRenaming(super, true);
          result = HANDLED;
          break;
       default:

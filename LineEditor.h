@@ -19,6 +19,7 @@ typedef struct LineEditor_ {
    size_t cursor;     /* cursor byte position (0..len) */
    size_t scroll;     /* display scroll offset */
    size_t maxLen;     /* maximum allowed input length (0 = use LINEEDITOR_MAX) */
+   bool replaceOnType; /* next printable key replaces the whole text */
 } LineEditor;
 
 /* Initialize a LineEditor with default max length */
@@ -32,6 +33,10 @@ void LineEditor_reset(LineEditor* this);
 
 /* Set the buffer content and move cursor to the end */
 void LineEditor_setText(LineEditor* this, const char* text);
+
+/* Make the next printable key replace the whole current text. Any cursor
+   movement, deletion, or other key cancels this pending replacement. */
+void LineEditor_setReplaceOnType(LineEditor* this, bool replace);
 
 /* Get a pointer to the current buffer content */
 static inline char* LineEditor_getText(LineEditor* this) {
