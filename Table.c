@@ -156,7 +156,7 @@ static void Table_buildTreeBranch(Table* this, int rowid, unsigned int level, in
       if (hiddenParent) {
          row->indent = 0;
          row->tree_depth = 0;
-         Table_buildTreeBranch(this, row->id, 0, 0, row->showChildren, !row->show);
+         Table_buildTreeBranch(this, row->id, 0, 0, show && row->showChildren, !row->show);
          continue;
       }
 
