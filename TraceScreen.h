@@ -8,7 +8,6 @@ in the source distribution for its full text.
 */
 
 #include <stdbool.h>
-#include <stdio.h>
 #include <sys/types.h>
 
 #include "InfoScreen.h"
@@ -18,7 +17,7 @@ in the source distribution for its full text.
 
 typedef struct TraceScreen_ {
    InfoScreen super;
-   FILE* strace;
+   int strace_fd;
    pid_t child;
    bool tracing;
    bool contLine;

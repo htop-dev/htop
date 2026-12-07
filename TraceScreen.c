@@ -14,7 +14,6 @@ in the source distribution for its full text.
 #include <fcntl.h>
 #include <signal.h>
 #include <stdbool.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -38,6 +37,7 @@ TraceScreen* TraceScreen_new(const Process* process) {
    // This initializes all TraceScreen variables to "false" so only default = true ones need to be set below
    TraceScreen* this = xCalloc(1, sizeof(TraceScreen));
    Object_setClass(this, Class(TraceScreen));
+   this->strace_fd = -1;
    this->tracing = true;
    this->strace_alive = false;
    FunctionBar* fuBar = FunctionBar_new(TraceScreenFunctions, TraceScreenKeys, TraceScreenEvents);
@@ -52,9 +52,8 @@ void TraceScreen_delete(Object* cast) {
       xWaitpid(this->child, NULL, 0, false);
    }
 
-   if (this->strace) {
-      fclose(this->strace);
-   }
+   if (this->strace_fd >= 0)
+      close(this->strace_fd);
 
    CRT_enableDelay();
    free(InfoScreen_done((InfoScreen*)this));
@@ -114,13 +113,9 @@ bool TraceScreen_forkTracer(TraceScreen* this) {
 
    this->child = child;
 
-   FILE* fp = fdopen(fdpair[0], "r");
-   if (!fp)
-      goto err;
-
    close(fdpair[1]);
 
-   this->strace = fp;
+   this->strace_fd = fdpair[0];
    this->strace_alive = true;
 
    return true;
@@ -138,10 +133,7 @@ err:
 static void TraceScreen_updateTrace(InfoScreen* super) {
    TraceScreen* this = (TraceScreen*) super;
 
-   int fd_strace = -1;
-   if (this->strace) {
-      fd_strace = fileno(this->strace);
-   }
+   int fd_strace = this->strace_fd;
 
    fd_set fds;
    FD_ZERO(&fds);
@@ -162,8 +154,8 @@ static void TraceScreen_updateTrace(InfoScreen* super) {
       } while (nread < 0 && errno == EINTR);
 
       if (nread == 0 || (nread < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
-         fclose(this->strace);
-         this->strace = NULL;
+         close(this->strace_fd);
+         this->strace_fd = -1;
       }
    }
 
