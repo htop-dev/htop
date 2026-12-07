@@ -551,6 +551,7 @@ static bool LinuxProcessTable_readStatusFile(Process* process, openat_arg_t proc
 
    unsigned long ctxt = 0;
    process->isRunningInContainer = TRI_OFF;
+   process->tracer_pid = -1;
 
    FILE* statusfile = fopenat(procFd, "status", "r");
    if (!statusfile)
@@ -577,6 +578,12 @@ static bool LinuxProcessTable_readStatusFile(Process* process, openat_arg_t proc
 
          if (pid_ns_count > 1)
             process->isRunningInContainer = TRI_ON;
+
+      } else if (String_startsWith(buffer, "TracerPid:")) {
+         long tracerPid;
+         int ok = sscanf(buffer, "TracerPid:\t%ld", &tracerPid);
+         if (ok == 1 && tracerPid >= 0 && tracerPid <= INT_MAX)
+            process->tracer_pid = (pid_t)tracerPid;
 
       } else if (String_startsWith(buffer, "voluntary_ctxt_switches:")) {
          unsigned long vctxt;
