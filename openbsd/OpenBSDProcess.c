@@ -78,6 +78,13 @@ const ProcessFieldData Process_fields[LAST_PROCESSFIELD] = {
       .flags = 0,
       .pidColumn = true,
    },
+   [DBGPID] = {
+      .name = "DBGPID",
+      .title = "DBGPID",
+      .description = "Process ID of the tracing process",
+      .flags = 0,
+      .pidColumn = true,
+   },
    [MINFLT] = {
       .name = "MINFLT",
       .title = "     MINFLT ",

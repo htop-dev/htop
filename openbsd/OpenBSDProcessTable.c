@@ -190,6 +190,8 @@ static void OpenBSDProcessTable_scanProcs(OpenBSDProcessTable* this) {
          }
       }
 
+      proc->tracer_pid = (kproc->p_psflags & PS_TRACED) ? -2 : 0;
+
       op->addr = kproc->p_addr;
       proc->m_virt = kproc->p_vm_dsize * ohost->pageSizeKB;
       proc->m_resident = kproc->p_vm_rssize * ohost->pageSizeKB;
