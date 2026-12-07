@@ -22,6 +22,7 @@ in the source distribution for its full text.
 #define PROCESS_FLAG_IO              0x00000001
 #define PROCESS_FLAG_CWD             0x00000002
 #define PROCESS_FLAG_SCHEDPOL        0x00000004
+#define PROCESS_FLAG_DBG_PID         0x00000008
 
 #define DEFAULT_HIGHLIGHT_SECS 5
 
@@ -90,6 +91,9 @@ typedef struct Process_ {
 
    /* Foreground group identifier of the controlling terminal */
    int tpgid;
+
+   /* Process ID of the tracing process, or a tracer state sentinel */
+   pid_t tracer_pid;
 
    /* This is a kernel (helper) task */
    bool isKernelThread;
