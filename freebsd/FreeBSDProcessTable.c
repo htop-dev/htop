@@ -231,6 +231,8 @@ void ProcessTable_goThroughEntries(ProcessTable* super) {
 
       free_and_xStrdup(&fp->emul, kproc->ki_emul);
 
+      proc->tracer_pid = (kproc->ki_flag & P_TRACED) ? (kproc->ki_tracer > 0 ? kproc->ki_tracer : -2) : 0;
+
       // from FreeBSD source /src/usr.bin/top/machine.c
       proc->m_virt = kproc->ki_size / ONE_K;
       proc->m_resident = kproc->ki_rssize * fhost->pageSizeKb;
