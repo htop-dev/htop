@@ -417,7 +417,7 @@ cleanup:
 void Platform_setMemoryValues(Meter* mtr) {
    const DarwinMachine* dhost = (const DarwinMachine*) mtr->host;
    const Settings* settings = mtr->host->settings;
-   double page_K = (double)vm_page_size / (double)1024;
+   double page_K = (double)vm_kernel_page_size / (double)1024;
 
 #ifdef HAVE_STRUCT_VM_STATISTICS64
    const struct vm_statistics64* vm = &dhost->vm_stats;
