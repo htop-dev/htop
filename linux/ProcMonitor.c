@@ -178,9 +178,6 @@ void ProcMonitor_update(bool wanted, bool traceThreads) {
             state = PROCMONITOR_DECLINED;
             break;
          }
-         /* Once the load-time capabilities are gone (see
-          * ProcessTable_goThroughEntries()), a monitor declined at startup
-          * cannot load anymore; the attempt then fails like any other. */
          state = ProcMonitor_loadBPF() ? PROCMONITOR_ACTIVE : PROCMONITOR_FAILED;
          break;
       case PROCMONITOR_ACTIVE:
@@ -199,10 +196,6 @@ void ProcMonitor_update(bool wanted, bool traceThreads) {
 
 bool ProcMonitor_isActive(void) {
    return collecting;
-}
-
-bool ProcMonitor_loadSettled(void) {
-   return state != PROCMONITOR_UNDECIDED;
 }
 
 int ProcMonitor_wakeupFd(void) {

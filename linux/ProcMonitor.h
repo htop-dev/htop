@@ -36,10 +36,6 @@ void ProcMonitor_update(bool wanted, bool traceThreads);
 
 bool ProcMonitor_isActive(void);
 
-/* Whether the monitor made its one decision on loading, i.e. the
- * load-time capabilities are no longer needed on its behalf */
-bool ProcMonitor_loadSettled(void);
-
 /* Readable while unconsumed events are pending, -1 while inactive */
 int ProcMonitor_wakeupFd(void);
 
@@ -52,7 +48,6 @@ static inline void ProcMonitor_init(void) { }
 static inline void ProcMonitor_done(void) { }
 static inline void ProcMonitor_update(bool wanted, bool traceThreads) { (void) wanted; (void) traceThreads; }
 static inline bool ProcMonitor_isActive(void) { return false; }
-static inline bool ProcMonitor_loadSettled(void) { return true; }
 static inline int ProcMonitor_wakeupFd(void) { return -1; }
 static inline size_t ProcMonitor_consume(ProcMonitor_EventFn fn, void* ctx) { (void) fn; (void) ctx; return 0; }
 

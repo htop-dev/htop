@@ -2291,17 +2291,8 @@ void ProcessTable_goThroughEntries(ProcessTable* super) {
          NetLinkNet_update();
    }
 
-   /* The eBPF monitors load lazily on the first scan that needs them; the
-    * process monitor decides on the first scan. Their load-time capabilities
-    * are dropped once every monitor has had its say. If process tracking is
-    * disabled on the first scan, enabling it later only works while the
-    * capabilities are still held. */
 #ifdef HAVE_EBPF_PROCMON
    ProcMonitor_update(settings->ebpfProcessEvents, !settings->hideUserlandThreads);
-#endif
-#if defined(HAVE_EBPF_NETIO) || defined(HAVE_EBPF_PROCMON)
-   if (NetMonitor_loadAttempted() && ProcMonitor_loadSettled())
-      Platform_dropEBPFCapabilities();
 #endif
 
    /* Shift GPU values */

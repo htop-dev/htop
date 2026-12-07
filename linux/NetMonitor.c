@@ -112,18 +112,11 @@ bool NetMonitor_isActive(void) {
    return eBPFActive;
 }
 
-bool NetMonitor_loadAttempted(void) {
-   return eBPFLoadAttempted;
-}
-
 void NetMonitor_update(void) {
    if (!eBPFActive) {
       if (eBPFLoadAttempted)
          return;
       eBPFLoadAttempted = true;
-      /* The load-time capabilities are dropped by the caller once every
-       * eBPF monitor has had its load attempt, see
-       * ProcessTable_goThroughEntries(). */
       if (!NetMonitor_loadBPF())
          return;
    }
