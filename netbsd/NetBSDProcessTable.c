@@ -227,6 +227,8 @@ void ProcessTable_goThroughEntries(ProcessTable* super) {
          proc->user = UsersTable_getRef(host->usersTable, proc->st_uid);
       }
 
+      proc->tracer_pid = (kproc->p_flag & P_TRACED) ? -2 : 0;
+
       proc->m_virt = kproc->p_vm_vsize;
       proc->m_resident = kproc->p_vm_rssize;
 
