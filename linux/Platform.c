@@ -1065,7 +1065,7 @@ CommandLineStatus Platform_getLongOption(int opt, int argc, char** argv) {
 }
 
 #ifdef HAVE_LIBCAP
-static int dropCapabilities(enum CapMode mode, ATTR_UNUSED bool keepEBPFCaps) {
+static int dropCapabilities(enum CapMode mode) {
 
    if (mode == CAP_MODE_OFF)
       return 0;
@@ -1101,17 +1101,18 @@ static int dropCapabilities(enum CapMode mode, ATTR_UNUSED bool keepEBPFCaps) {
       KEEP(CAP_NET_ADMIN);      /* communicate over netlink socket for delay accounting */
 #endif
 #if defined(HAVE_EBPF_NETIO) || defined(HAVE_EBPF_PROCMON)
-      if (keepEBPFCaps) {
+      /* The eBPF programs load lazily when their feature is first used, so
+       * these capabilities have to stay for the life of the process to allow
+       * enabling process tracking (or showing NET columns) later. */
 #ifdef HAVE_EBPF_NETIO
-         if (keepSysAdmin)
-            KEEP(CAP_SYS_ADMIN);   /* perf_event_open() kprobe attach requires it when perf_event_paranoid>2 */
+      if (keepSysAdmin)
+         KEEP(CAP_SYS_ADMIN);   /* perf_event_open() kprobe attach requires it when perf_event_paranoid>2 */
 #endif
-         KEEP(CAP_BPF);            /* bpf() syscall to load the eBPF programs (NET columns, process events) */
-         KEEP(CAP_PERFMON);        /* attach the kprobes/kretprobes and the BTF tracepoints */
+      KEEP(CAP_BPF);            /* bpf() syscall to load the eBPF programs (NET columns, process events) */
+      KEEP(CAP_PERFMON);        /* attach the kprobes/kretprobes and the BTF tracepoints */
 #ifdef HAVE_EBPF_NETIO
-         KEEP(CAP_SYSLOG);         /* resolve kernel symbols for the kprobe targets */
+      KEEP(CAP_SYSLOG);         /* resolve kernel symbols for the kprobe targets */
 #endif
-      }
 #endif
    }
 
@@ -1180,29 +1181,9 @@ static int dropCapabilities(enum CapMode mode, ATTR_UNUSED bool keepEBPFCaps) {
 }
 #endif
 
-#if defined(HAVE_EBPF_NETIO) || defined(HAVE_EBPF_PROCMON)
-/* After every eBPF monitor had its one-time load attempt the load-time
- * capabilities are no longer required: map lookup, iteration and deletion
- * as well as ring buffer consumption go through already-open file
- * descriptors. Repeated calls are no-ops. */
-int Platform_dropEBPFCapabilities(void) {
-#ifdef HAVE_LIBCAP
-   static bool dropped = false;
-
-   if (dropped || Platform_capabilitiesMode != CAP_MODE_BASIC)
-      return 0;
-
-   dropped = true;
-   return dropCapabilities(CAP_MODE_BASIC, false);
-#else
-   return 0;
-#endif
-}
-#endif
-
 bool Platform_init(void) {
 #ifdef HAVE_LIBCAP
-   if (dropCapabilities(Platform_capabilitiesMode, true) < 0)
+   if (dropCapabilities(Platform_capabilitiesMode) < 0)
       return false;
 #endif
 
