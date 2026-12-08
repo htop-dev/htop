@@ -725,6 +725,34 @@ void Process_writeField(const Process* this, RichString* str, RowField field) {
    case PERCENT_MEM: Row_printPercentage(this->percent_mem, buffer, n, 4, &attr); break;
    case PGRP: xSnprintf(buffer, n, "%*d ", Process_pidDigits, this->pgrp); break;
    case PID: xSnprintf(buffer, n, "%*d ", Process_pidDigits, Process_getPid(this)); break;
+   case DBGPID: {
+      const int width = MAXIMUM(6, Process_pidDigits);
+      if (this->tracer_pid > 0) {
+         const Process* tracer = host->processTable
+            ? ProcessTable_findProcess((ProcessTable*)host->processTable, this->tracer_pid)
+            : NULL;
+         if (tracer && this->st_uid != (uid_t)-1 && tracer->st_uid != (uid_t)-1) {
+            if (this->st_uid == tracer->st_uid) {
+               attr = CRT_colors[PROCESS_GIGABYTES];
+            } else {
+               attr = CRT_colors[LARGE_NUMBER];
+            }
+         } else {
+            attr = CRT_colors[PROCESS];
+         }
+         xSnprintf(buffer, n, "%*d ", width, this->tracer_pid);
+      } else if (this->tracer_pid == -2) {
+         attr = CRT_colors[PROCESS_MEGABYTES];
+         xSnprintf(buffer, n, "%*s ", width, "traced");
+      } else if (this->tracer_pid == 0) {
+         attr = CRT_colors[PROCESS];
+         xSnprintf(buffer, n, "%*s ", width, "-");
+      } else {
+         attr = CRT_colors[PROCESS_SHADOW];
+         xSnprintf(buffer, n, "%*s ", width, "N/A");
+      }
+      break;
+   }
    case PPID: xSnprintf(buffer, n, "%*d ", Process_pidDigits, Process_getParent(this)); break;
    case PRIORITY:
       if (this->priority <= -100)
@@ -902,6 +930,7 @@ void Process_init(Process* this, const Machine* host) {
    Row_init(&this->super, host);
 
    this->cmdlineBasenameEnd = 0;
+   this->tracer_pid = -1;
    this->st_uid = (uid_t)-1;
 }
 
@@ -1005,6 +1034,19 @@ int Process_compareByKey_Base(const Process* p1, const Process* p2, ProcessField
       return SPACESHIP_NUMBER(p1->pgrp, p2->pgrp);
    case PID:
       return SPACESHIP_NUMBER(Process_getPid(p1), Process_getPid(p2));
+   case DBGPID:
+      if (p1->tracer_pid > 0) {
+         if (p2->tracer_pid > 0)
+            return SPACESHIP_NUMBER(p1->tracer_pid, p2->tracer_pid);
+         return -1;
+      }
+      if (p2->tracer_pid > 0)
+         return 1;
+      if (p1->tracer_pid == -2)
+         return p2->tracer_pid == -2 ? 0 : -1;
+      if (p2->tracer_pid == -2)
+         return 1;
+      return SPACESHIP_NUMBER(p2->tracer_pid, p1->tracer_pid);
    case PPID:
       return SPACESHIP_NUMBER(Process_getParent(p1), Process_getParent(p2));
    case PRIORITY:

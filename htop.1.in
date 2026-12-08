@@ -421,6 +421,15 @@ Displaying EXE requires CAP_SYS_PTRACE and PTRACE_MODE_READ_FSCRED.
 .B PID
 The process ID.
 .TP
+.B DBGPID
+The process ID of the process tracing this process. A tracer ID is green when
+the process and tracer have the same effective user ID, and bold red when they
+differ. \fBtraced\fR indicates that the process is traced but the tracer ID is
+unavailable, \fB-\fR indicates that it is not traced, and \fBN/A\fR indicates
+that the tracing state could not be determined. When sorted in ascending order,
+known tracer IDs are ordered numerically before \fBtraced\fR, \fB-\fR, and
+\fBN/A\fR.
+.TP
 .B STATE (S)
 The state of the process:
    \fBS\fR for sleeping

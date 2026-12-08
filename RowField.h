@@ -20,6 +20,7 @@ typedef enum ReservedFields_ {
    SESSION = 6,
    TTY = 7,
    TPGID = 8,
+   DBGPID = 9,
    MINFLT = 10,
    MAJFLT = 12,
    PRIORITY = 18,

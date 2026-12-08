@@ -37,6 +37,7 @@ const ProcessFieldData Process_fields[LAST_PROCESSFIELD] = {
    [SESSION] = { .name = "SESSION", .title = "SID", .description = "Process's session ID", .flags = 0, .pidColumn = true, },
    [TTY] = { .name = "TTY", .title = "TTY      ", .description = "Controlling terminal", .flags = PROCESS_FLAG_TTY, },
    [TPGID] = { .name = "TPGID", .title = "TPGID", .description = "Process ID of the fg process group of the controlling terminal", .flags = 0, .pidColumn = true, },
+   [DBGPID] = { .name = "DBGPID", .title = "DBGPID", .description = "Process ID of the tracing process", .flags = 0, .pidColumn = true, },
    [MINFLT] = { .name = "MINFLT", .title = "     MINFLT ", .description = "Number of minor faults which have not required loading a memory page from disk", .flags = 0, .defaultSortDesc = true, },
    [MAJFLT] = { .name = "MAJFLT", .title = "     MAJFLT ", .description = "Number of major faults which have required loading a memory page from disk", .flags = 0, .defaultSortDesc = true, },
    [PRIORITY] = { .name = "PRIORITY", .title = "PRI ", .description = "Kernel's internal priority for the process", .flags = 0, },
@@ -406,6 +407,8 @@ void DarwinProcess_setFromKInfoProc(Process* proc, const struct kinfo_proc* ps, 
    /* Mutable information */
    proc->nice = ep->p_nice;
    proc->priority = ep->p_priority;
+
+   proc->tracer_pid = (ep->p_flag & P_TRACED) ? -2 : 0;
 
    proc->state = (ep->p_stat == SZOMB) ? ZOMBIE : UNKNOWN;
 

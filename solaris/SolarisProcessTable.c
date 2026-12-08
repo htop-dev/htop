@@ -10,19 +10,23 @@ in the source distribution for its full text.
 
 #include "solaris/SolarisProcessTable.h"
 
-#include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <math.h>
+#include <procfs.h>
+#include <pwd.h>
 #include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
 #include <sys/types.h>
 #include <sys/user.h>
-#include <limits.h>
-#include <string.h>
-#include <procfs.h>
-#include <errno.h>
-#include <pwd.h>
-#include <math.h>
-#include <time.h>
 
 #include "CRT.h"
+#include "Hashtable.h"
+
 #include "solaris/Platform.h"
 #include "solaris/SolarisMachine.h"
 #include "solaris/SolarisProcess.h"
@@ -101,6 +105,35 @@ static inline ProcessState SolarisProcessTable_getProcessState(char state) {
    }
 }
 
+static bool SolarisProcessTable_hasSyscallTrace(const sysset_t* syscalls) {
+   for (size_t syscall = 1; syscall <= sizeof(*syscalls) * CHAR_BIT; syscall++)
+      if (prismember(syscalls, syscall))
+         return true;
+
+   return false;
+}
+
+static bool SolarisProcessTable_hasSignalTrace(const sigset_t* signals) {
+   for (size_t signal = 1; signal <= sizeof(*signals) * CHAR_BIT; signal++)
+      if (prismember(signals, signal))
+         return true;
+
+   return false;
+}
+
+static bool SolarisProcessTable_hasFaultTrace(const fltset_t* faults) {
+   for (size_t fault = 1; fault <= sizeof(*faults) * CHAR_BIT; fault++)
+      if (prismember(faults, fault))
+         return true;
+
+   return false;
+}
+
+typedef struct SolarisProcessTableScan_ {
+   ProcessTable* table;
+   Hashtable* tracerCache;
+} SolarisProcessTableScan;
+
 /* NOTE: the following is a callback function of type proc_walk_f
  *       and MUST conform to the appropriate definition in order
  *       to work.  See libproc(3LIB) on a Solaris or Illumos
@@ -112,7 +145,8 @@ static int SolarisProcessTable_walkproc(psinfo_t* _psinfo, lwpsinfo_t* _lwpsinfo
    pid_t getpid;
 
    // Setup process list
-   ProcessTable* pt = (ProcessTable*) listptr;
+   SolarisProcessTableScan* scan = listptr;
+   ProcessTable* pt = scan->table;
    const Machine* host = pt->super.host;
    const SolarisMachine* shost = (const SolarisMachine*) host;
 
@@ -166,6 +200,34 @@ static int SolarisProcessTable_walkproc(psinfo_t* _psinfo, lwpsinfo_t* _lwpsinfo
    if (proc->st_uid != _psinfo->pr_euid) {
       proc->st_uid          = _psinfo->pr_euid;
       proc->user            = UsersTable_getRef(host->usersTable, proc->st_uid);
+   }
+
+   Process* cached = NULL;
+   if (scan->tracerCache)
+      cached = Hashtable_get(scan->tracerCache, _psinfo->pr_pid);
+   if (cached) {
+      proc->tracer_pid = cached->tracer_pid;
+   } else if (scan->tracerCache) {
+      char path[32];
+      pstatus_t pstatus;
+      proc->tracer_pid = -1;
+      xSnprintf(path, sizeof(path), "/proc/%d/status", _psinfo->pr_pid);
+      int fd = open(path, O_RDONLY);
+      if (fd >= 0) {
+         ssize_t bytes = read(fd, &pstatus, sizeof(pstatus));
+         if (bytes == (ssize_t)sizeof(pstatus)) {
+            bool traced =
+               SolarisProcessTable_hasSyscallTrace(&pstatus.pr_sysentry) ||
+               SolarisProcessTable_hasSyscallTrace(&pstatus.pr_sysexit) ||
+               SolarisProcessTable_hasSignalTrace(&pstatus.pr_sigtrace) ||
+               SolarisProcessTable_hasFaultTrace(&pstatus.pr_flttrace) ||
+               (pstatus.pr_flags & PR_PTRACE);
+            proc->tracer_pid = traced ? -2 : 0;
+         }
+         close(fd);
+      }
+
+      Hashtable_put(scan->tracerCache, _psinfo->pr_pid, proc);
    }
 
    if (!preExisting) {
@@ -264,6 +326,15 @@ static int SolarisProcessTable_walkproc(psinfo_t* _psinfo, lwpsinfo_t* _lwpsinfo
 }
 
 void ProcessTable_goThroughEntries(ProcessTable* super) {
+   Settings* settings = super->super.host->settings;
+   SolarisProcessTableScan scan = {
+      .table = super,
+      .tracerCache = (settings->ss->flags & PROCESS_FLAG_DBG_PID) ? Hashtable_new(0, false) : NULL,
+   };
+
    super->kernelThreads = 1;
-   proc_walk(&SolarisProcessTable_walkproc, super, PR_WALK_LWP);
+   proc_walk(&SolarisProcessTable_walkproc, &scan, PR_WALK_LWP);
+
+   if (scan.tracerCache)
+      Hashtable_delete(scan.tracerCache);
 }

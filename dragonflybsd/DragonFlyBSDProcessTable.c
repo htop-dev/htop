@@ -304,10 +304,11 @@ void ProcessTable_goThroughEntries(ProcessTable* super) {
 
       if (kproc->kp_flags & P_SWAPPEDOUT)
          proc->state = SLEEPING;
-      if (kproc->kp_flags & P_TRACED)
-         proc->state = TRACED;
       if (kproc->kp_flags & P_JAILED)
          proc->state = TRACED;
+      if (kproc->kp_flags & P_TRACED)
+         proc->state = TRACED;
+      proc->tracer_pid = (kproc->kp_flags & P_TRACED) ? -2 : 0;
 
       if (Process_isKernelThread(proc))
          super->kernelThreads++;
