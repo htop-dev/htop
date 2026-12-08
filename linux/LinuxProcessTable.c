@@ -2071,7 +2071,13 @@ static void LinuxProcessTable_tombRow(const Machine* host, Process* proc) {
    if (proc->super.tombStampMs > 0)
       return;
 
-   proc->super.tombStampMs = host->monotonicMs;
+   /* Between scans host->monotonicMs still holds the time of the last scan,
+    * while an event can arrive much later. Use a fresh timestamp for the
+    * deadline without advancing the shared scan timestamp. */
+   uint64_t nowMs;
+   Platform_gettime_monotonic(&nowMs);
+
+   proc->super.tombStampMs = nowMs;
    if (settings->highlightChanges)
       proc->super.tombStampMs += 1000 * (uint64_t)settings->highlightDelaySecs;
 }
