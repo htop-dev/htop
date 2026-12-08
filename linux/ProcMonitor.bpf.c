@@ -58,6 +58,18 @@ struct signal_struct {
    __u64 sum_sched_runtime;
 } __attribute__((preserve_access_index));
 
+struct ns_common {
+   unsigned int inum;
+} __attribute__((preserve_access_index));
+
+struct pid_namespace {
+   struct ns_common ns;
+} __attribute__((preserve_access_index));
+
+struct nsproxy {
+   struct pid_namespace* pid_ns_for_children;
+} __attribute__((preserve_access_index));
+
 struct task_struct {
    unsigned int flags;
    int exit_code;
@@ -68,6 +80,7 @@ struct task_struct {
    struct mm_struct* mm;
    struct signal_struct* signal;
    struct sched_entity se;
+   struct nsproxy* nsproxy;
    __u64 start_boottime;
    char comm[PROCMONITOR_COMM_LEN];
 } __attribute__((preserve_access_index));
@@ -115,6 +128,19 @@ static __always_inline ProcMonitorEvent* procmon_reserve(__u64 size) {
    return e;
 }
 
+/* The PID namespace the task lives in, as the nsfs inode number. The
+ * namespace for children is the task's active one unless the task only
+ * unshared a PID namespace for its children, so this matches
+ * /proc/<pid>/ns/pid for normally created tasks. */
+static __always_inline __u32 procmon_pidNsInum(struct task_struct* task) {
+   struct nsproxy* nsproxy = BPF_CORE_READ(task, nsproxy);
+   if (!nsproxy)
+      return 0;
+
+   struct pid_namespace* ns = BPF_CORE_READ(nsproxy, pid_ns_for_children);
+   return ns ? BPF_CORE_READ(ns, ns.inum) : 0;
+}
+
 static __always_inline void procmon_fillIdentity(ProcMonitorEvent* e, __u32 type, struct task_struct* task) {
    e->type = type;
    e->pid = (__u32) BPF_CORE_READ(task, tgid);
@@ -123,7 +149,7 @@ static __always_inline void procmon_fillIdentity(ProcMonitorEvent* e, __u32 type
    e->uid = BPF_CORE_READ(task, real_cred, euid.val);
    e->flags = BPF_CORE_READ(task, flags);
    e->exitCode = 0;
-   e->reserved = 0;
+   e->pidNsInum = procmon_pidNsInum(task);
    e->startBootNs = BPF_CORE_READ(task, start_boottime);
    e->cpuNs = 0;
    if (BPF_CORE_READ_STR_INTO(&e->comm, task, comm) < 0)

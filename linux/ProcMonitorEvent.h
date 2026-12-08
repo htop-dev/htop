@@ -37,7 +37,7 @@ typedef struct ProcMonitorEvent_ {
    __u32 uid;                 /* effective user id (owner of /proc/<pid>) */
    __u32 flags;               /* task flags (PF_*) */
    __s32 exitCode;            /* wait(2) style status; EXIT and THREAD_EXIT only */
-   __u32 reserved;
+   __u32 pidNsInum;           /* PID namespace inode of the task, valid after exit; 0 if unavailable */
    __u64 startBootNs;         /* start time of the thread in ns since boot (CLOCK_BOOTTIME) */
    __u64 cpuNs;               /* CPU time consumed: all threads for EXIT, the thread for THREAD_EXIT */
    char comm[PROCMONITOR_COMM_LEN];
