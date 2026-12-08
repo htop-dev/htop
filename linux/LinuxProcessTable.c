@@ -610,6 +610,70 @@ static bool LinuxProcessTable_readStatusFile(Process* process, openat_arg_t proc
 }
 
 /*
+ * Classify whether a task runs in a child PID namespace from its /proc
+ * entry: first by the PID namespace inode, then by the NSpid line in the
+ * status file while the namespace is still undecided. A task without a
+ * usable /proc entry stays undecided. Event-created rows prefer the
+ * namespace inode carried by the event and only fall back to this.
+ *
+ * The status file is also read when the context switch counters are wanted,
+ * even if the namespace is already known. Returns false if a requested
+ * status file read fails.
+ */
+static bool LinuxProcessTable_classifyContainer(Process* process, openat_arg_t procFd, bool wantCtxt, bool wantContainer) {
+   if (process->isRunningInContainer == TRI_INITIAL && rootPidNs != (ino_t)-1) {
+      struct stat sb;
+#if defined(HAVE_OPENAT) && defined(HAVE_FSTATAT)
+      int res = fstatat(procFd, "ns/pid", &sb, 0);
+#else
+      char path[PATH_MAX];
+      xSnprintf(path, sizeof(path), "%s/ns/pid", procFd);
+      int res = stat(path, &sb);
+#endif
+      if (res == 0)
+         process->isRunningInContainer = (sb.st_ino != rootPidNs) ? TRI_ON : TRI_OFF;
+   }
+
+   if (wantCtxt || (wantContainer && process->isRunningInContainer == TRI_INITIAL)) {
+      process->isRunningInContainer = TRI_OFF;
+      return LinuxProcessTable_readStatusFile(process, procFd);
+   }
+
+   return true;
+}
+
+/*
+ * Classify a task created from an event. Prefer the PID namespace inode the
+ * event carries, which stays valid after the task has been reaped; fall back
+ * to its /proc entry when the event did not provide one.
+ */
+static void LinuxProcessTable_classifyContainerFromEvent(Process* proc, pid_t id, uint32_t pidNsInum) {
+   proc->isRunningInContainer = TRI_INITIAL;
+
+   if (pidNsInum != 0 && rootPidNs != (ino_t)-1) {
+      proc->isRunningInContainer = ((ino_t) pidNsInum != rootPidNs) ? TRI_ON : TRI_OFF;
+      return;
+   }
+
+   char path[PATH_MAX];
+   xSnprintf(path, sizeof(path), PROCDIR "/%d", (int) id);
+
+#ifdef HAVE_OPENAT
+   int procFd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+   if (procFd < 0)
+      return;
+#else
+   openat_arg_t procFd = path;
+#endif
+
+   LinuxProcessTable_classifyContainer(proc, procFd, false, true);
+
+#ifdef HAVE_OPENAT
+   close(procFd);
+#endif
+}
+
+/*
  * Gather user of task (process-shared data)
  */
 static bool LinuxProcessTable_updateUser(const Machine* host, Process* process, openat_arg_t procFd, const LinuxProcess* mainTask) {
@@ -1846,27 +1910,10 @@ static bool LinuxProcessTable_recurseProcTree(LinuxProcessTable* this, openat_ar
          goto errorReadingProcess;
 
       /* Check if the process is inside a different PID namespace. */
-      if (proc->isRunningInContainer == TRI_INITIAL && rootPidNs != (ino_t)-1) {
-         struct stat sb;
-#if defined(HAVE_OPENAT) && defined(HAVE_FSTATAT)
-         int res = fstatat(procFd, "ns/pid", &sb, 0);
-#else
-         char path[PATH_MAX];
-         xSnprintf(path, sizeof(path), "%s/ns/pid", procFd);
-         int res = stat(path, &sb);
-#endif
-         if (res == 0) {
-            proc->isRunningInContainer = (sb.st_ino != rootPidNs) ? TRI_ON : TRI_OFF;
-         }
-      }
-
-      if (ss->flags & PROCESS_FLAG_LINUX_CTXT
-         || ((hideRunningInContainer || ss->flags & PROCESS_FLAG_LINUX_CONTAINER) && proc->isRunningInContainer == TRI_INITIAL)
-      ) {
-         proc->isRunningInContainer = TRI_OFF;
-         if (!LinuxProcessTable_readStatusFile(proc, procFd))
-            goto errorReadingProcess;
-      }
+      if (!LinuxProcessTable_classifyContainer(proc, procFd,
+                                               (ss->flags & PROCESS_FLAG_LINUX_CTXT) != 0,
+                                               hideRunningInContainer || (ss->flags & PROCESS_FLAG_LINUX_CONTAINER) != 0))
+         goto errorReadingProcess;
 
       if (!preExisting) {
 
@@ -2192,8 +2239,12 @@ static void LinuxProcessTable_startTask(LinuxProcessTable* this, const ProcMonit
    }
    lp->fromEvent = true;
 
+   LinuxProcessTable_classifyContainerFromEvent(proc, id, ev->pidNsInum);
+
    proc->super.updated = true;
-   proc->super.show = !((settings->hideKernelThreads && Process_isKernelThread(proc)) || (settings->hideUserlandThreads && Process_isUserlandThread(proc)));
+   proc->super.show = !((settings->hideKernelThreads && Process_isKernelThread(proc)) ||
+                        (settings->hideUserlandThreads && Process_isUserlandThread(proc)) ||
+                        (settings->hideRunningInContainer && proc->isRunningInContainer == TRI_ON));
    if (!reused)
       ProcessTable_add(pt, proc);
 
