@@ -112,7 +112,7 @@ static void Table_removeIndex(Table* this, const Row* row, int idx) {
    assert(Vector_countEquals(this->rows, Hashtable_count(this->table)));
 }
 
-static void Table_buildTreeBranch(Table* this, int rowid, unsigned int level, int32_t indent, bool show) {
+static void Table_buildTreeBranch(Table* this, int rowid, unsigned int level, int32_t indent, bool show, bool hiddenParent) {
    // Do not treat zero as root of any tree.
    // (e.g. on OpenBSD the kernel thread 'swapper' has pid 0.)
    if (rowid == 0)
@@ -151,8 +151,17 @@ static void Table_buildTreeBranch(Table* this, int rowid, unsigned int level, in
 
       Vector_add(this->displayList, row);
 
+      // The parent is a hidden root (e.g. kthreadd when kernel threads are hidden):
+      // draw this row as a root too, instead of as a child of the tree drawn before it
+      if (hiddenParent) {
+         row->indent = 0;
+         row->tree_depth = 0;
+         Table_buildTreeBranch(this, row->id, 0, 0, show && row->showChildren, !row->show);
+         continue;
+      }
+
       int32_t nextIndent = indent | ((int32_t)1 << MINIMUM(level, sizeof(row->indent) * 8 - 2));
-      Table_buildTreeBranch(this, row->id, level + 1, (i < lastShown) ? nextIndent : indent, row->show && row->showChildren);
+      Table_buildTreeBranch(this, row->id, level + 1, (i < lastShown) ? nextIndent : indent, row->show && row->showChildren, false);
       if (i == lastShown)
          row->indent = -nextIndent;
       else
@@ -205,7 +214,7 @@ static void Table_buildTree(Table* this) {
          row->indent = 0;
          row->tree_depth = 0;
          Vector_add(this->displayList, row);
-         Table_buildTreeBranch(this, row->id, 0, 0, row->showChildren);
+         Table_buildTreeBranch(this, row->id, 0, 0, row->showChildren, !row->show);
          continue;
       }
    }
