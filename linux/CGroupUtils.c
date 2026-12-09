@@ -11,6 +11,7 @@ in the source distribution for its full text.
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -75,6 +76,143 @@ static bool StrBuf_putsz(StrBuf_state* p, StrBuf_putc_t w, const char* s) {
    while (*s)
       if (!w(p, *s++))
          return false;
+
+   return true;
+}
+
+static int StrBuf_hexValue(char c) {
+   if (c >= '0' && c <= '9')
+      return c - '0';
+   if (c >= 'a' && c <= 'f')
+      return c - 'a' + 10;
+   if (c >= 'A' && c <= 'F')
+      return c - 'A' + 10;
+
+   return -1;
+}
+
+static bool StrBuf_isFormatCodepoint(uint32_t codepoint) {
+   return
+      codepoint == 0x00ad ||
+      (codepoint >= 0x0600 && codepoint <= 0x0605) ||
+      codepoint == 0x061c ||
+      codepoint == 0x06dd ||
+      codepoint == 0x070f ||
+      (codepoint >= 0x0890 && codepoint <= 0x0891) ||
+      codepoint == 0x08e2 ||
+      codepoint == 0x180e ||
+      (codepoint >= 0x200b && codepoint <= 0x200f) ||
+      (codepoint >= 0x202a && codepoint <= 0x202e) ||
+      (codepoint >= 0x2060 && codepoint <= 0x2064) ||
+      (codepoint >= 0x2066 && codepoint <= 0x206f) ||
+      codepoint == 0xfeff ||
+      (codepoint >= 0xfff9 && codepoint <= 0xfffb) ||
+      codepoint == 0x110bd ||
+      codepoint == 0x110cd ||
+      (codepoint >= 0x13430 && codepoint <= 0x1343f) ||
+      (codepoint >= 0x1bca0 && codepoint <= 0x1bca3) ||
+      (codepoint >= 0x1d173 && codepoint <= 0x1d17a) ||
+      codepoint == 0xe0001 ||
+      (codepoint >= 0xe0020 && codepoint <= 0xe007f);
+}
+
+static bool StrBuf_isSafePrintableCodepoint(uint32_t codepoint) {
+   return
+      codepoint >= 0x20 &&
+      codepoint <= 0x10ffff &&
+      codepoint != 0x7f &&
+      !(codepoint >= 0x0080 && codepoint <= 0x009f) &&
+      !(codepoint >= 0xd800 && codepoint <= 0xdfff) &&
+      codepoint != 0x2028 &&
+      codepoint != 0x2029 &&
+      !(codepoint >= 0xfdd0 && codepoint <= 0xfdef) &&
+      !StrBuf_isFormatCodepoint(codepoint) &&
+      (codepoint & 0xffff) < 0xfffe;
+}
+
+static bool StrBuf_putesn(StrBuf_state* p, StrBuf_putc_t w, const char* s, size_t count) {
+   while (count) {
+      if (count >= 4 && s[0] == '\\' && s[1] == 'x') {
+         const int high = StrBuf_hexValue(s[2]);
+         const int low = StrBuf_hexValue(s[3]);
+
+         if (high >= 0 && low >= 0) {
+            const unsigned char value = (unsigned char) ((high << 4) | low);
+
+            if (
+               value >= 32 && value < 127 &&
+               value != '[' && value != ']' &&
+               value != '/' && value != '\\'
+            ) {
+               if (!w(p, (char) value))
+                  return false;
+
+               s += 4;
+               count -= 4;
+               continue;
+            }
+
+            size_t sequenceLen = 0;
+            uint32_t codepoint = 0;
+            if (value >= 0xc2 && value <= 0xdf) {
+               sequenceLen = 2;
+               codepoint = value & 0x1f;
+            } else if (value >= 0xe0 && value <= 0xef) {
+               sequenceLen = 3;
+               codepoint = value & 0x0f;
+            } else if (value >= 0xf0 && value <= 0xf4) {
+               sequenceLen = 4;
+               codepoint = value & 0x07;
+            }
+
+            if (sequenceLen && count >= sequenceLen * 4) {
+               unsigned char bytes[4] = { value };
+               bool valid = true;
+               for (size_t i = 1; i < sequenceLen; i++) {
+                  const char* escapedByte = s + i * 4;
+                  if (escapedByte[0] != '\\' || escapedByte[1] != 'x') {
+                     valid = false;
+                     break;
+                  }
+
+                  const int byteHigh = StrBuf_hexValue(escapedByte[2]);
+                  const int byteLow = StrBuf_hexValue(escapedByte[3]);
+                  if (byteHigh < 0 || byteLow < 0) {
+                     valid = false;
+                     break;
+                  }
+
+                  bytes[i] = (unsigned char) ((byteHigh << 4) | byteLow);
+                  if (bytes[i] < 0x80 || bytes[i] > 0xbf) {
+                     valid = false;
+                     break;
+                  }
+                  codepoint = (codepoint << 6) | (bytes[i] & 0x3f);
+               }
+
+               const uint32_t minimum = sequenceLen == 2 ? 0x80 :
+                  sequenceLen == 3 ? 0x800 : 0x10000;
+               if (codepoint < minimum || !StrBuf_isSafePrintableCodepoint(codepoint))
+                  valid = false;
+
+               if (valid) {
+                  for (size_t i = 0; i < sequenceLen; i++)
+                     if (!w(p, (char) bytes[i]))
+                        return false;
+
+                  s += sequenceLen * 4;
+                  count -= sequenceLen * 4;
+                  continue;
+               }
+            }
+         }
+      }
+
+      if (!w(p, *s++))
+         return false;
+
+      count--;
+   }
 
    return true;
 }
@@ -272,7 +410,7 @@ static bool CGroup_filterName_internal(const char* cgroup, StrBuf_state* s, StrB
             if (!StrBuf_putsz(s, w, is_monitor ? "[SNC:" : "[snc:"))
                return false;
 
-            if (!StrBuf_putsn(s, w, cgroup + strlen(str_nspawn_scope_prefix), machineScopeNameLen))
+            if (!StrBuf_putesn(s, w, cgroup + strlen(str_nspawn_scope_prefix), machineScopeNameLen))
                return false;
 
             if (!w(s, ']'))
@@ -445,7 +583,7 @@ static bool CGroup_filterContainer_internal(const char* cgroup, StrBuf_state* s,
                if (!StrBuf_putsz(s, w, "/snc:"))
                   return false;
 
-               if (!StrBuf_putsn(s, w, cgroup + strlen(str_nspawn_scope_prefix), machineScopeNameLen))
+               if (!StrBuf_putesn(s, w, cgroup + strlen(str_nspawn_scope_prefix), machineScopeNameLen))
                   return false;
             }
 

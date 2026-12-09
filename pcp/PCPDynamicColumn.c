@@ -359,6 +359,42 @@ static int PCPDynamicColumn_normalize(const pmDesc* desc, const pmAtomValue* ap,
    return 0;
 }
 
+static void PCPDynamicColumn_appendWideString(RichString* str, int attr, const char* value,
+   int width, int abswidth) {
+   int valueColumns = abswidth;
+   const size_t valueLen = strlen(value);
+
+#ifdef HAVE_LIBNCURSESW
+   RichString measured;
+   RichString_beginAllocated(measured);
+   const int measuredChars = RichString_appendnWideColumns(&measured, attr,
+      value, valueLen, &valueColumns);
+   if (!measuredChars)
+      valueColumns = 0;
+#else
+   const size_t valueBytes = MINIMUM(valueLen, (size_t)abswidth);
+   valueColumns = (int)valueBytes;
+#endif
+
+   if (width > 0)
+      RichString_appendChr(str, attr, ' ', abswidth - valueColumns);
+
+#ifdef HAVE_LIBNCURSESW
+   int columns = abswidth;
+   const int valueChars = RichString_appendnWideColumns(str, attr, value, valueLen, &columns);
+   valueColumns = valueChars ? columns : 0;
+#else
+   RichString_appendnWide(str, attr, value, valueBytes);
+#endif
+
+   if (width < 0)
+      RichString_appendChr(str, attr, ' ', abswidth - valueColumns);
+   RichString_appendChr(str, attr, ' ', 1);
+#ifdef HAVE_LIBNCURSESW
+   RichString_delete(&measured);
+#endif
+}
+
 void PCPDynamicColumn_writeAtomValue(PCPDynamicColumn* column, RichString* str, const struct Settings_* settings, int metric, int instance, const pmDesc* desc, const void* atom) {
    const pmAtomValue* atomvalue = (const pmAtomValue*) atom;
    char buffer[DYNAMIC_MAX_COLUMN_WIDTH + /*space*/ 1 + /*null*/ 1];
@@ -402,6 +438,14 @@ void PCPDynamicColumn_writeAtomValue(PCPDynamicColumn* column, RichString* str, 
             value += 5;
          else if (strcmp(column->format, "cgroup") == 0 && (dupd2 = CGroup_filterName(value)))
             value = dupd2;
+         if (strcmp(column->format, "cgroup") == 0) {
+            PCPDynamicColumn_appendWideString(str, attr, value, width, abswidth);
+            if (dupd2)
+               free(dupd2);
+            if (dupd1)
+               free(dupd1);
+            return;
+         }
          n = pmsprintf(buffer, sizeof(buffer), "%*.*s ", width, abswidth, value);
          if (dupd2)
             free(dupd2);
