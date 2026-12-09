@@ -79,6 +79,50 @@ static bool StrBuf_putsz(StrBuf_state* p, StrBuf_putc_t w, const char* s) {
    return true;
 }
 
+static int StrBuf_hexValue(char c) {
+   if (c >= '0' && c <= '9')
+      return c - '0';
+   if (c >= 'a' && c <= 'f')
+      return c - 'a' + 10;
+   if (c >= 'A' && c <= 'F')
+      return c - 'A' + 10;
+
+   return -1;
+}
+
+static bool StrBuf_putesn(StrBuf_state* p, StrBuf_putc_t w, const char* s, size_t count) {
+   while (count) {
+      if (count >= 4 && s[0] == '\\' && s[1] == 'x') {
+         const int high = StrBuf_hexValue(s[2]);
+         const int low = StrBuf_hexValue(s[3]);
+
+         if (high >= 0 && low >= 0) {
+            const unsigned char value = (unsigned char) ((high << 4) | low);
+
+            if (
+               value >= 32 && value < 127 &&
+               value != '[' && value != ']' &&
+               value != '/' && value != '\\'
+            ) {
+               if (!w(p, (char) value))
+                  return false;
+
+               s += 4;
+               count -= 4;
+               continue;
+            }
+         }
+      }
+
+      if (!w(p, *s++))
+         return false;
+
+      count--;
+   }
+
+   return true;
+}
+
 static bool Label_checkEqual(const char* labelStart, size_t labelLen, const char* expected) {
    return labelLen == strlen(expected) && String_startsWith(labelStart, expected);
 }
@@ -272,7 +316,7 @@ static bool CGroup_filterName_internal(const char* cgroup, StrBuf_state* s, StrB
             if (!StrBuf_putsz(s, w, is_monitor ? "[SNC:" : "[snc:"))
                return false;
 
-            if (!StrBuf_putsn(s, w, cgroup + strlen(str_nspawn_scope_prefix), machineScopeNameLen))
+            if (!StrBuf_putesn(s, w, cgroup + strlen(str_nspawn_scope_prefix), machineScopeNameLen))
                return false;
 
             if (!w(s, ']'))
@@ -445,7 +489,7 @@ static bool CGroup_filterContainer_internal(const char* cgroup, StrBuf_state* s,
                if (!StrBuf_putsz(s, w, "/snc:"))
                   return false;
 
-               if (!StrBuf_putsn(s, w, cgroup + strlen(str_nspawn_scope_prefix), machineScopeNameLen))
+               if (!StrBuf_putesn(s, w, cgroup + strlen(str_nspawn_scope_prefix), machineScopeNameLen))
                   return false;
             }
 
