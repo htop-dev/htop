@@ -21,6 +21,7 @@ in the source distribution for its full text.
 #include "Process.h"
 #include "ProvideCurses.h"
 #include "RichString.h"
+#include "Row.h"
 #include "XUtils.h"
 
 #include "pcp/PCPDynamicColumn.h"
@@ -168,9 +169,10 @@ static void PCPProcess_rowWriteField(const Row* super, RichString* str, ProcessF
    case IO_READ_RATE:  Row_printRate(str, pp->io_rate_read_bps, coloring); return;
    case IO_WRITE_RATE: Row_printRate(str, pp->io_rate_write_bps, coloring); return;
    case IO_RATE: Row_printRate(str, PCPProcess_totalIORate(pp), coloring); return;
-   case CGROUP: xSnprintf(buffer, n, "%-35.35s ", pp->cgroup ? pp->cgroup : "N/A"); break;
-   case CCGROUP: xSnprintf(buffer, n, "%-35.35s ", pp->cgroup_short ? pp->cgroup_short : (pp->cgroup ? pp->cgroup : "N/A")); break;
-   case CONTAINER: xSnprintf(buffer, n, "%-35.35s ", pp->container_short ? pp->container_short : "N/A"); break;
+   case CGROUP: Row_printLeftAlignedField(str, attr, pp->cgroup ? pp->cgroup : "N/A", 35); return;
+   case CCGROUP: Row_printLeftAlignedField(str, attr,
+      pp->cgroup_short ? pp->cgroup_short : (pp->cgroup ? pp->cgroup : "N/A"), 35); return;
+   case CONTAINER: Row_printLeftAlignedField(str, attr, pp->container_short ? pp->container_short : "N/A", 35); return;
    case OOM: xSnprintf(buffer, n, "%4u ", pp->oom); break;
    case PERCENT_CPU_DELAY:
       PCPProcess_printDelay(pp->cpu_delay_percent, buffer, n);
