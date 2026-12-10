@@ -1184,6 +1184,8 @@ static bool terminalSupportsDefinedKeys(const char* termType) {
 }
 
 void CRT_init(const Settings* settings, bool allowUnicode, bool retainScreenOnExit) {
+   setenv("NCURSES_NO_HARD_TABS", "1", 0);
+
    initscr();
 
    if (retainScreenOnExit) {
