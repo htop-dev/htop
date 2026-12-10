@@ -587,6 +587,17 @@ static inline char processStateChar(ProcessState state) {
    }
 }
 
+/* Usage of the open files limit above which FD_PERCENT is highlighted */
+#define FD_PERCENT_WARN 90.0F
+
+/* Share of the soft RLIMIT_NOFILE limit in use, NAN if either value is unknown */
+static float Process_fdPercent(const Process* this) {
+   if (this->fd_count < 0 || this->fd_limit <= 0)
+      return NAN;
+
+   return 100.0F * (float)this->fd_count / (float)this->fd_limit;
+}
+
 static void Process_rowWriteField(const Row* super, RichString* str, RowField field) {
    const Process* this = (const Process*) super;
    assert(Object_isA((const Object*) this, (const ObjectClass*) &Process_class));
@@ -685,6 +696,24 @@ void Process_writeField(const Process* this, RichString* str, RowField field) {
       }
       Row_printLeftAlignedField(str, attr, cwd, 25);
       return;
+   }
+   case FD_COUNT:
+      if (this->fd_count < 0) {
+         attr = CRT_colors[PROCESS_SHADOW];
+         xSnprintf(buffer, n, "   N/A ");
+      } else {
+         if (this->fd_count == 0)
+            attr = CRT_colors[PROCESS_SHADOW];
+
+         xSnprintf(buffer, n, "%6ld ", this->fd_count);
+      }
+      break;
+   case FD_PERCENT: {
+      float percent = Process_fdPercent(this);
+      Row_printPercentage(percent, buffer, n, 4, &attr);
+      if (percent >= FD_PERCENT_WARN)
+         attr = CRT_colors[LARGE_NUMBER];
+      break;
    }
    case ELAPSED: {
       const uint64_t rt = host->realtimeMs;
@@ -903,6 +932,8 @@ void Process_init(Process* this, const Machine* host) {
 
    this->cmdlineBasenameEnd = 0;
    this->st_uid = (uid_t)-1;
+   this->fd_count = PROCESS_FD_UNKNOWN;
+   this->fd_limit = PROCESS_FD_UNKNOWN;
 }
 
 static bool Process_setPriority(Process* this, int priority) {
@@ -986,6 +1017,10 @@ int Process_compareByKey_Base(const Process* p1, const Process* p2, ProcessField
    }
    case CWD:
       return SPACESHIP_NULLSTR(p1->procCwd, p2->procCwd);
+   case FD_COUNT:
+      return SPACESHIP_NUMBER(p1->fd_count, p2->fd_count);
+   case FD_PERCENT:
+      return compareRealNumbers(Process_fdPercent(p1), Process_fdPercent(p2));
    case ELAPSED:
       r = -SPACESHIP_NUMBER(p1->starttime_ctime, p2->starttime_ctime);
       return r != 0 ? r : SPACESHIP_NUMBER(Process_getPid(p1), Process_getPid(p2));

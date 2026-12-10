@@ -22,11 +22,16 @@ in the source distribution for its full text.
 #define PROCESS_FLAG_IO              0x00000001
 #define PROCESS_FLAG_CWD             0x00000002
 #define PROCESS_FLAG_SCHEDPOL        0x00000004
+#define PROCESS_FLAG_FDCOUNT         0x00000008
+#define PROCESS_FLAG_FDLIMIT         0x00000010
 
 #define DEFAULT_HIGHLIGHT_SECS 5
 
 /* Sentinel value for an unknown niceness in Process.nice */
 #define PROCESS_NICE_UNKNOWN (-INT_MAX)
+
+/* Sentinel value for an unknown value in Process.fd_count and Process.fd_limit */
+#define PROCESS_FD_UNKNOWN (-1L)
 
 typedef enum Tristate_ {
    TRI_INITIAL = 0,
@@ -193,6 +198,13 @@ typedef struct Process_ {
 
    /* Current scheduling policy */
    int scheduling_policy;
+
+   /* Number of open file descriptors (PROCESS_FD_UNKNOWN if not available) */
+   long int fd_count;
+
+   /* Soft limit on the number of open file descriptors, i.e. RLIMIT_NOFILE
+    * (PROCESS_FD_UNKNOWN if not available or unlimited) */
+   long int fd_limit;
 
    /*
     * Internal state for merged Command display

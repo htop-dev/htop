@@ -38,6 +38,8 @@ typedef enum ReservedFields_ {
    PERCENT_NORM_CPU = 53,
    ELAPSED = 54,
    SCHEDULERPOLICY = 55,
+   FD_COUNT = 56,
+   FD_PERCENT = 57,
    PROC_COMM = 124,
    PROC_EXE = 125,
    CWD = 126,
