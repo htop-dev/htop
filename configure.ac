@@ -101,6 +101,11 @@ m4_version_prereq([2.70], [], [AC_PROG_CC_C99])
 AS_IF([test "x$ac_cv_prog_cc_c99" = xno], [AC_MSG_ERROR([htop is written in C99. A newer compiler is required.])])
 AM_CFLAGS="-std=c99 -pedantic"
 
+dnl Enable IEEE floating-point support on Alpha.
+AS_CASE([$host_cpu],
+   [alpha*], [AM_CFLAGS="$AM_CFLAGS -mieee"]
+)
+
 # ----------------------------------------------------------------------
 
 
