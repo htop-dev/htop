@@ -623,20 +623,35 @@ The I/O rate, IO_READ_RATE + IO_WRITE_RATE (see above).
 Which cgroup the process is in. For a shortened view see the CCGROUP column below.
 .TP
 .B CCGROUP
-Shortened view of the cgroup name that the process is in.
-This performs some pattern-based replacements to shorten the displayed string and thus condense the information.
-   \fB/*.slice\fR is shortened to \fB/[*]\fR (exceptions below)
-   \fB/system.slice\fR is shortened to \fB/[S]\fR
-   \fB/user.slice\fR is shortened to \fB/[U]\fR
-   \fB/user-*.slice\fR is shortened to \fB/[U:*]\fR (directly preceding \fB/[U]\fR before dropped)
-   \fB/machine.slice\fR is shortened to \fB/[M]\fR
-   \fB/machine-*.scope\fR is shortened to \fB/[SNC:*]\fR (SNC: systemd nspawn container), uppercase for the monitor
-   \fB/lxc.monitor.*\fR is shortened to \fB/[LXC:*]\fR
-   \fB/lxc.payload.*\fR is shortened to \fB/[lxc:*]\fR
-   \fB/*.scope\fR is shortened to \fB/!*\fR
-   \fB/*.service\fR is shortened to \fB/*\fR (suffix removed)
-
-Encountered escape sequences (e.g. from systemd) inside the cgroup name are not decoded.
+Compressed view of the cgroup path. Common systemd components and recognized
+application, container, and VM identities are shortened while meaningful
+hierarchy levels are retained.
+Recognized patterns:
+   \fBsystem.slice\fR -> \fB[S]\fR
+   \fBmachine.slice\fR -> \fB[M]\fR
+   \fBuser.slice\fR -> \fB[U]\fR
+   \fBuser-UID.slice\fR under \fBuser.slice\fR -> \fB[U:UID]\fR
+   Other \fB*.slice\fR -> bracketed name without the suffix
+   Generic \fB*.scope\fR -> bracketed name without the suffix
+   Ordinary \fB*.service\fR -> unbracketed name without the suffix
+   Matching \fBuser@UID.service\fR after \fBuser-UID.slice\fR -> omitted as redundant
+   \fBapp.slice\fR before an app scope -> omitted
+   \fBapp-*.scope\fR -> \fB[A:ID]\fR
+   \fBapp-flatpak-*.scope\fR -> \fB[FLATPAK:ID]\fR
+   \fBsnap.NAME.*.scope\fR -> \fB[snap:NAME]\fR (instance UUID dropped)
+   \fBsnap.NAME.APP.service\fR -> \fB[SNAP:NAME]\fR (retains APP when it differs)
+   \fBdocker-*.scope\fR -> \fB[docker:ID]\fR (ID limited to 12 characters)
+   \fBlibpod-*.scope\fR -> \fB[podman:ID]\fR (ID limited to 12 characters)
+   \fBlxc.monitor.NAME\fR -> \fB[LXC:NAME]\fR
+   \fBlxc.payload.NAME\fR -> \fB[lxc:NAME]\fR
+   Nspawn \fBmachine-*.scope\fR -> \fB[nspawn:NAME]\fR (uppercase for the supervisor)
+   Libvirt \fBmachine-qemu-*.scope/libvirt\fR -> \fB[VIRT-QEMU:NAME]\fR or \fB[virt-qemu:NAME]\fR
+   Libvirt \fBmachine-lxc-*.scope/libvirt\fR -> \fB[VIRT-LXC:NAME]\fR or \fB[virt-lxc:NAME]\fR
+   Proxmox \fBqemu.slice/ID.scope\fR -> \fB[PVE-VM:ID]\fR
+   Proxmox \fBqemu-server@ID.service\fR -> \fB[PVE-VM:ID]\fR
+   Proxmox \fBpve-container@ID.service\fR -> \fB[PVE-CT:ID]\fR
+   Proxmox \fBlxc/ID/ns\fR -> \fB[lxc:ID]\fR
+Selected escaped IDs are decoded. Monitor markers are uppercase; payload markers are lowercase.
 .TP
 .B OOM
 OOM killer score.
