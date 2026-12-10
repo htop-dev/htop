@@ -649,6 +649,22 @@ The autogroup identifier for the process. Requires Linux CFS to be enabled.
 .B ANI
 The autogroup nice value for the process autogroup. Requires Linux CFS to be enabled.
 .TP
+.B FD_COUNT (FDS)
+The number of file descriptors the process has open.
+
+On Linux 6.2 or newer the kernel reports this number as the size of
+/proc/[pid]/fd, which htop can query for every process. On older kernels htop
+has to count the entries of that directory instead, which is only permitted for
+the processes of the current user unless htop runs with root privileges.
+N/A is shown if the number cannot be determined.
+.TP
+.B FD_PERCENT (FD%)
+The number of open file descriptors of the process as a percentage of its soft
+limit on open files (RLIMIT_NOFILE, see
+.BR getrlimit (2)).
+Values of 90% and above are highlighted, as a process approaching its limit
+may be leaking file descriptors.
+.TP
 .B All other flags
 Currently unsupported (always displays '-').
 .SH "METERS"
