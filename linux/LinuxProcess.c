@@ -99,6 +99,8 @@ const ProcessFieldData Process_fields[LAST_PROCESSFIELD] = {
    [PROC_COMM] = { .name = "COMM", .title = "COMM            ", .description = "comm string of the process from /proc/[pid]/comm", .flags = 0, },
    [PROC_EXE] = { .name = "EXE", .title = "EXE             ", .description = "Basename of exe of the process from /proc/[pid]/exe", .flags = 0, },
    [CWD] = { .name = "CWD", .title = "CWD                       ", .description = "The current working directory of the process", .flags = PROCESS_FLAG_CWD, },
+   [FD_COUNT] = { .name = "FD_COUNT", .title = "   FDS ", .description = "Number of open file descriptors of the process", .flags = PROCESS_FLAG_FDCOUNT, .defaultSortDesc = true, },
+   [FD_PERCENT] = { .name = "FD_PERCENT", .title = " FD% ", .description = "Percentage of the soft limit on open files (RLIMIT_NOFILE) the process is using", .flags = PROCESS_FLAG_FDCOUNT | PROCESS_FLAG_FDLIMIT, .defaultSortDesc = true, },
    [AUTOGROUP_ID] = { .name = "AUTOGROUP_ID", .title = "AGRP", .description = "The autogroup identifier of the process", .flags = PROCESS_FLAG_LINUX_AUTOGROUP, },
    [AUTOGROUP_NICE] = { .name = "AUTOGROUP_NICE", .title = " ANI", .description = "Nice value (the higher the value, the more other processes take priority) associated with the process autogroup", .flags = PROCESS_FLAG_LINUX_AUTOGROUP, },
    [ISCONTAINER] = { .name = "ISCONTAINER", .title = "CONT ", .description = "Whether the process is running inside a child container", .flags = PROCESS_FLAG_LINUX_CONTAINER, },

@@ -25,6 +25,7 @@ typedef struct LinuxProcessTable_ {
    TtyDriver* ttyDrivers;
    bool haveSmapsRollup;
    bool haveAutogroup;
+   bool haveFdCountStat;
 
    #ifdef HAVE_DELAYACCT
    int netlink_family;

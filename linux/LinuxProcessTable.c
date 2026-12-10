@@ -270,6 +270,14 @@ ProcessTable* ProcessTable_new(Machine* host, Hashtable* pidMatchList) {
    // Test /proc/PID/smaps_rollup availability (faster to parse, Linux 4.14+)
    this->haveSmapsRollup = (access(PROCDIR "/self/smaps_rollup", R_OK) == 0);
 
+   // Test whether stat(2) on /proc/PID/fd reports the number of open file
+   // descriptors as the directory size (Linux 6.2+). htop always has open
+   // file descriptors itself, so a size of zero means "not supported" here.
+   {
+      struct stat sb;
+      this->haveFdCountStat = (stat(PROCDIR "/self/fd", &sb) == 0 && sb.st_size > 0);
+   }
+
    // Read PID namespace inode number
    {
       struct stat sb;
@@ -1158,6 +1166,111 @@ static void LinuxProcessTable_readCwd(LinuxProcess* process, openat_arg_t procFd
 }
 
 /*
+ * Count the open file descriptors via /proc/<pid>/fd (process-shared data)
+ */
+static void LinuxProcessTable_readFdCount(LinuxProcess* process, openat_arg_t procFd, const LinuxProcess* mainTask, bool haveFdCountStat) {
+   Process* proc = &process->super;
+
+   if (mainTask) {
+      proc->fd_count = mainTask->super.fd_count;
+      return;
+   }
+
+   proc->fd_count = PROCESS_FD_UNKNOWN;
+
+   if (haveFdCountStat) {
+      /* Linux 6.2+: the kernel reports the count as the size of the directory.
+       * This needs no access to the directory itself, thus it also works for
+       * processes of other users. */
+      struct stat sb;
+#if defined(HAVE_OPENAT) && defined(HAVE_FSTATAT)
+      int res = fstatat(procFd, "fd", &sb, 0);
+#else
+      char path[PATH_MAX];
+      xSnprintf(path, sizeof(path), "%s/fd", procFd);
+      int res = stat(path, &sb);
+#endif
+      if (res == 0 && sb.st_size >= 0)
+         proc->fd_count = (long int)sb.st_size;
+
+      return;
+   }
+
+   /* Fallback: count the entries of the directory.
+    * Only permitted for own processes, unless privileged. */
+#ifdef HAVE_OPENAT
+   int fdDir = openat(procFd, "fd", O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+   if (fdDir < 0)
+      return;
+
+   DIR* dir = fdopendir(fdDir);
+   if (!dir) {
+      close(fdDir);
+      return;
+   }
+#else
+   char path[PATH_MAX];
+   xSnprintf(path, sizeof(path), "%s/fd", procFd);
+   DIR* dir = opendir(path);
+   if (!dir)
+      return;
+#endif
+
+   long int count = 0;
+   const struct dirent* entry;
+   while ((entry = readdir(dir)) != NULL) {
+      // Skip "." and ".."; all other entries are named by their descriptor number
+      if (entry->d_name[0] == '.')
+         continue;
+
+      count++;
+   }
+
+   closedir(dir);
+
+   proc->fd_count = count;
+}
+
+/*
+ * Read the soft limit on open files from /proc/<pid>/limits (process-shared data)
+ */
+static void LinuxProcessTable_readFdLimit(LinuxProcess* process, openat_arg_t procFd, const LinuxProcess* mainTask) {
+   Process* proc = &process->super;
+
+   if (mainTask) {
+      proc->fd_limit = mainTask->super.fd_limit;
+      return;
+   }
+
+   proc->fd_limit = PROCESS_FD_UNKNOWN;
+
+   char buffer[PROC_LINE_LENGTH + 1];
+   ssize_t amtRead = Compat_readfileat(procFd, "limits", buffer, sizeof(buffer));
+   if (amtRead < 1)
+      return;
+
+   /* Line format: "Max open files            <soft>               <hard>               files" */
+   static const char label[] = "\nMax open files";
+   char* ptr = strstr(buffer, label);
+   if (!ptr)
+      return;
+
+   ptr += sizeof(label) - 1;
+   while (*ptr == ' ')
+      ptr++;
+
+   // The soft limit reads "unlimited" if there is none
+   if (*ptr < '0' || *ptr > '9')
+      return;
+
+   uint64_t limit = fast_strtoull_dec(&ptr, 0);
+   if (*ptr != ' ' || limit > LONG_MAX)
+      return;
+
+   proc->fd_limit = (long int)limit;
+}
+
+/*
  * Read /proc/<pid>/exe (process-shared data)
  */
 static void LinuxProcessList_readExe(Process* process, openat_arg_t procFd, const LinuxProcess* mainTask) {
@@ -1777,6 +1890,14 @@ static bool LinuxProcessTable_recurseProcTree(LinuxProcessTable* this, openat_ar
 
       if (ss->flags & PROCESS_FLAG_CWD) {
          LinuxProcessTable_readCwd(lp, procFd, mainTask);
+      }
+
+      if (ss->flags & PROCESS_FLAG_FDCOUNT) {
+         LinuxProcessTable_readFdCount(lp, procFd, mainTask, this->haveFdCountStat);
+      }
+
+      if (ss->flags & PROCESS_FLAG_FDLIMIT) {
+         LinuxProcessTable_readFdLimit(lp, procFd, mainTask);
       }
 
       if ((ss->flags & PROCESS_FLAG_LINUX_AUTOGROUP) && this->haveAutogroup) {
