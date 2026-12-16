@@ -89,7 +89,6 @@ static PCPDynamicColumn* PCPDynamicScreen_lookupMetric(PCPDynamicScreen* screen,
    /* not an existing column in this screen - create it and add to the list */
    column = xCalloc(1, sizeof(PCPDynamicColumn));
    pmsprintf(column->super.name, sizeof(column->super.name), "%s:%s", screen->super.name, name);
-   column->super.table = &screen->table->super;
    column->metricName = metricName;
    column->super.enabled = true;
 
@@ -361,6 +360,10 @@ void PCPDynamicScreen_appendTables(PCPDynamicScreens* screens, Machine* host) {
       if ((ds = (PCPDynamicScreen*)Hashtable_get(screens->table, i)) == NULL)
          continue;
       ds->table = InDomTable_new(host, ds->indom, ds->key);
+
+      /* the screen's columns are parsed before its table exists */
+      for (size_t j = 0; j < ds->totalColumns; j++)
+         ds->columns[j]->super.table = &ds->table->super;
    }
 }
 
