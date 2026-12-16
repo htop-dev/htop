@@ -261,6 +261,19 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
    return -1;
 }
 
+// Keys from LAST_PROCESSFIELD upwards are dynamic columns (e.g. pcp-htop screens)
+static bool ScreenSettings_isValidSortKey(Hashtable* columns, int key) {
+   return key > 0 && toFieldName(columns, key, NULL) != NULL;
+}
+
+static int ScreenSettings_defaultSortDirection(int key) {
+   // Dynamic columns get the same direction value as in Settings_newScreen()
+   if (key >= LAST_PROCESSFIELD)
+      return -1;
+
+   return Process_fields[key].defaultSortDesc ? -1 : 1;
+}
+
 static void ScreenSettings_readFields(ScreenSettings* ss, Hashtable* columns, const char* line) {
    char* trim = String_trim(line);
    char** ids = String_split(trim, ' ', NULL);
@@ -671,14 +684,14 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       ScreenSettings* ss = this->screens[i];
       if (!ss)
          continue;
-      if (ss->sortKey <= 0 || ss->sortKey >= LAST_PROCESSFIELD)
+      if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->sortKey))
          ss->sortKey = PID;
-      if (ss->treeSortKey <= 0 || ss->treeSortKey >= LAST_PROCESSFIELD)
+      if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->treeSortKey))
          ss->treeSortKey = PID;
       if (ss->direction != -1 && ss->direction != 1)
-         ss->direction = (Process_fields[ss->sortKey].defaultSortDesc) ? -1 : 1;
+         ss->direction = ScreenSettings_defaultSortDirection(ss->sortKey);
       if (ss->treeDirection != -1 && ss->treeDirection != 1)
-         ss->treeDirection = (Process_fields[ss->treeSortKey].defaultSortDesc) ? -1 : 1;
+         ss->treeDirection = ScreenSettings_defaultSortDirection(ss->treeSortKey);
       if (ss->stableTreeView < 0 || ss->stableTreeView > 2)
          ss->stableTreeView = 0;
    }
