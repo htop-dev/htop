@@ -261,6 +261,19 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
    return -1;
 }
 
+// Keys from LAST_PROCESSFIELD upwards are dynamic columns (e.g. pcp-htop screens)
+static bool ScreenSettings_isValidSortKey(Hashtable* columns, int key) {
+   return key > 0 && toFieldName(columns, key, NULL) != NULL;
+}
+
+static int ScreenSettings_defaultSortDirection(int key) {
+   // Dynamic columns get the same direction value as in Settings_newScreen()
+   if (key >= LAST_PROCESSFIELD)
+      return -1;
+
+   return Process_fields[key].defaultSortDesc ? -1 : 1;
+}
+
 static void ScreenSettings_readFields(ScreenSettings* ss, Hashtable* columns, const char* line) {
    char* trim = String_trim(line);
    char** ids = String_split(trim, ' ', NULL);
@@ -671,14 +684,14 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       ScreenSettings* ss = this->screens[i];
       if (!ss)
          continue;
-      if (ss->sortKey <= 0 || ss->sortKey >= LAST_PROCESSFIELD)
+      if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->sortKey))
          ss->sortKey = PID;
-      if (ss->treeSortKey <= 0 || ss->treeSortKey >= LAST_PROCESSFIELD)
+      if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->treeSortKey))
          ss->treeSortKey = PID;
       if (ss->direction != -1 && ss->direction != 1)
-         ss->direction = (Process_fields[ss->sortKey].defaultSortDesc) ? -1 : 1;
+         ss->direction = ScreenSettings_defaultSortDirection(ss->sortKey);
       if (ss->treeDirection != -1 && ss->treeDirection != 1)
-         ss->treeDirection = (Process_fields[ss->treeSortKey].defaultSortDesc) ? -1 : 1;
+         ss->treeDirection = ScreenSettings_defaultSortDirection(ss->treeSortKey);
       if (ss->stableTreeView < 0 || ss->stableTreeView > 2)
          ss->stableTreeView = 0;
    }
@@ -712,6 +725,19 @@ static void writeFields(OutputFunc of, FILE* fp,
       sep = " ";
    }
    of(fp, "%c", separator);
+}
+
+// Dynamic columns are stored by name as Dynamic(name), as in writeFields()
+static void Settings_writeSortKey(OutputFunc of, FILE* fp, const char* setting,
+                                  Hashtable* columns, int key, char separator) {
+   const char* name = toFieldName(columns, key, NULL);
+   if (!name)
+      return;
+
+   if (key >= ROW_DYNAMIC_FIELDS)
+      of(fp, "%s=Dynamic(%s)%c", setting, name, separator);
+   else
+      of(fp, "%s=%s%c", setting, name, separator);
 }
 
 static void writeList(OutputFunc of, FILE* fp,
@@ -870,20 +896,19 @@ int Settings_write(const Settings* this, bool onCrash) {
 
    for (unsigned int i = 0; i < this->nScreens; i++) {
       ScreenSettings* ss = this->screens[i];
-      const char* sortKey = toFieldName(this->dynamicColumns, ss->sortKey, NULL);
-      const char* treeSortKey = toFieldName(this->dynamicColumns, ss->treeSortKey, NULL);
 
       of(fp, "screen:%s=", ss->heading);
       writeFields(of, fp, ss->fields, this->dynamicColumns, true, separator);
       if (ss->dynamic) {
          printSettingString(".dynamic", ss->dynamic);
-         if (ss->sortKey && ss->sortKey != PID)
-            of(fp, "%s=Dynamic(%s)%c", ".sort_key", sortKey, separator);
-         if (ss->treeSortKey && ss->treeSortKey != PID)
-            of(fp, "%s=Dynamic(%s)%c", ".tree_sort_key", treeSortKey, separator);
+         // Instance tables can only be sorted by their dynamic columns
+         if (ss->sortKey >= ROW_DYNAMIC_FIELDS)
+            Settings_writeSortKey(of, fp, ".sort_key", this->dynamicColumns, ss->sortKey, separator);
+         if (ss->treeSortKey >= ROW_DYNAMIC_FIELDS)
+            Settings_writeSortKey(of, fp, ".tree_sort_key", this->dynamicColumns, ss->treeSortKey, separator);
       } else {
-         printSettingString(".sort_key", sortKey);
-         printSettingString(".tree_sort_key", treeSortKey);
+         Settings_writeSortKey(of, fp, ".sort_key", this->dynamicColumns, ss->sortKey, separator);
+         Settings_writeSortKey(of, fp, ".tree_sort_key", this->dynamicColumns, ss->treeSortKey, separator);
          printSettingInteger(".tree_view_always_by_pid", ss->treeViewAlwaysByPID);
       }
       printSettingInteger(".tree_view", ss->treeView);
@@ -1165,11 +1190,11 @@ void ScreenSettings_invertSortOrder(ScreenSettings* this) {
 void ScreenSettings_setSortKey(ScreenSettings* this, ProcessField sortKey) {
    if (this->treeViewAlwaysByPID || !this->treeView) {
       this->sortKey = sortKey;
-      this->direction = (Process_fields[sortKey].defaultSortDesc) ? -1 : 1;
+      this->direction = ScreenSettings_defaultSortDirection(sortKey);
       this->treeView = false;
    } else {
       this->treeSortKey = sortKey;
-      this->treeDirection = (Process_fields[sortKey].defaultSortDesc) ? -1 : 1;
+      this->treeDirection = ScreenSettings_defaultSortDirection(sortKey);
    }
 }
 
