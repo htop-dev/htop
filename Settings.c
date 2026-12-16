@@ -238,8 +238,9 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
       }
    } else {
       // Dynamically-defined columns are always stored by-name.
-      char dynamic[32] = {0};
-      if (sscanf(str, "Dynamic(%30s)", dynamic) == 1) {
+      // Room for the longest name (31 characters) and its closing parenthesis.
+      char dynamic[33] = {0};
+      if (sscanf(str, "Dynamic(%32s)", dynamic) == 1) {
          char* end;
          if ((end = strrchr(dynamic, ')')) != NULL) {
             bool success;
