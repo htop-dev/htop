@@ -101,6 +101,12 @@ static bool PCPDynamicColumn_validateColumnName(char* key, const char* path, uns
                 pmGetProgname(), path, line, key);
       return false;
    }
+   if (strlen(key) >= sizeof(((const DynamicColumn*)NULL)->name)) {
+      fprintf(stderr,
+                "%s: column name too long at %s line %u\n\"%s\"",
+                pmGetProgname(), path, line, key);
+      return false;
+   }
    return true;
 }
 

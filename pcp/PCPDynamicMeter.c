@@ -145,6 +145,12 @@ static bool PCPDynamicMeter_validateMeterName(char* key, const char* path, unsig
               pmGetProgname(), path, line, key);
       return false;
    }
+   if (strlen(key) >= sizeof(((const DynamicMeter*)NULL)->name)) {
+      fprintf(stderr,
+              "%s: meter name too long at %s line %u\n\"%s\"\n",
+              pmGetProgname(), path, line, key);
+      return false;
+   }
    return true;
 }
 
