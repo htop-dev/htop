@@ -727,6 +727,19 @@ static void writeFields(OutputFunc of, FILE* fp,
    of(fp, "%c", separator);
 }
 
+// Dynamic columns are stored by name as Dynamic(name), as in writeFields()
+static void Settings_writeSortKey(OutputFunc of, FILE* fp, const char* setting,
+                                  Hashtable* columns, int key, char separator) {
+   const char* name = toFieldName(columns, key, NULL);
+   if (!name)
+      return;
+
+   if (key >= ROW_DYNAMIC_FIELDS)
+      of(fp, "%s=Dynamic(%s)%c", setting, name, separator);
+   else
+      of(fp, "%s=%s%c", setting, name, separator);
+}
+
 static void writeList(OutputFunc of, FILE* fp,
                       char** list, size_t len, char separator) {
    const char* sep = "";
@@ -883,20 +896,19 @@ int Settings_write(const Settings* this, bool onCrash) {
 
    for (unsigned int i = 0; i < this->nScreens; i++) {
       ScreenSettings* ss = this->screens[i];
-      const char* sortKey = toFieldName(this->dynamicColumns, ss->sortKey, NULL);
-      const char* treeSortKey = toFieldName(this->dynamicColumns, ss->treeSortKey, NULL);
 
       of(fp, "screen:%s=", ss->heading);
       writeFields(of, fp, ss->fields, this->dynamicColumns, true, separator);
       if (ss->dynamic) {
          printSettingString(".dynamic", ss->dynamic);
-         if (ss->sortKey && ss->sortKey != PID)
-            of(fp, "%s=Dynamic(%s)%c", ".sort_key", sortKey, separator);
-         if (ss->treeSortKey && ss->treeSortKey != PID)
-            of(fp, "%s=Dynamic(%s)%c", ".tree_sort_key", treeSortKey, separator);
+         // Instance tables can only be sorted by their dynamic columns
+         if (ss->sortKey >= ROW_DYNAMIC_FIELDS)
+            Settings_writeSortKey(of, fp, ".sort_key", this->dynamicColumns, ss->sortKey, separator);
+         if (ss->treeSortKey >= ROW_DYNAMIC_FIELDS)
+            Settings_writeSortKey(of, fp, ".tree_sort_key", this->dynamicColumns, ss->treeSortKey, separator);
       } else {
-         printSettingString(".sort_key", sortKey);
-         printSettingString(".tree_sort_key", treeSortKey);
+         Settings_writeSortKey(of, fp, ".sort_key", this->dynamicColumns, ss->sortKey, separator);
+         Settings_writeSortKey(of, fp, ".tree_sort_key", this->dynamicColumns, ss->treeSortKey, separator);
          printSettingInteger(".tree_view_always_by_pid", ss->treeViewAlwaysByPID);
       }
       printSettingInteger(".tree_view", ss->treeView);
