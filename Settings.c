@@ -1190,11 +1190,11 @@ void ScreenSettings_invertSortOrder(ScreenSettings* this) {
 void ScreenSettings_setSortKey(ScreenSettings* this, ProcessField sortKey) {
    if (this->treeViewAlwaysByPID || !this->treeView) {
       this->sortKey = sortKey;
-      this->direction = (Process_fields[sortKey].defaultSortDesc) ? -1 : 1;
+      this->direction = ScreenSettings_defaultSortDirection(sortKey);
       this->treeView = false;
    } else {
       this->treeSortKey = sortKey;
-      this->treeDirection = (Process_fields[sortKey].defaultSortDesc) ? -1 : 1;
+      this->treeDirection = ScreenSettings_defaultSortDirection(sortKey);
    }
 }
 
