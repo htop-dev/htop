@@ -46,8 +46,6 @@ typedef struct OpenFiles_FileData_ {
    struct OpenFiles_FileData_* next;
 } OpenFiles_FileData;
 
-static void OpenFiles_Data_clear(OpenFiles_Data* data);
-
 static size_t getIndexForType(char type) {
    switch (type) {
       case 'f':
@@ -142,6 +140,8 @@ static OpenFiles_ProcessData* OpenFilesScreen_getProcessData(pid_t pid) {
 
    FILE* fp = fdopen(fdpair[0], "r");
    if (!fp) {
+      close(fdpair[0]);
+      xWaitpid(child, NULL, 0, false);
       pdata->error = 1;
       return pdata;
    }
@@ -218,12 +218,6 @@ static OpenFiles_ProcessData* OpenFilesScreen_getProcessData(pid_t pid) {
 
    int wstatus;
    if (xWaitpid(child, &wstatus, 0, false) < 0) {
-      while (pdata->files) {
-         OpenFiles_FileData* cur = pdata->files;
-         pdata->files = cur->next;
-         OpenFiles_Data_clear(&cur->data);
-         free(cur);
-      }
       pdata->error = 1;
       return pdata;
    }
@@ -261,6 +255,18 @@ static void OpenFiles_Data_clear(OpenFiles_Data* data) {
       free(data->data[i]);
 }
 
+static void OpenFiles_ProcessData_delete(OpenFiles_ProcessData* pdata) {
+   while (pdata->files) {
+      OpenFiles_FileData* file = pdata->files;
+      pdata->files = file->next;
+      OpenFiles_Data_clear(&file->data);
+      free(file);
+   }
+
+   OpenFiles_Data_clear(&pdata->data);
+   free(pdata);
+}
+
 static void OpenFilesScreen_scan(InfoScreen* super) {
    Panel* panel = super->display;
    int idx = Panel_getSelectedIndex(panel);
@@ -281,9 +287,8 @@ static void OpenFilesScreen_scan(InfoScreen* super) {
       );
       Panel_setHeader(panel, hdrbuf);
 
-      OpenFiles_FileData* fdata = pdata->files;
-      while (fdata) {
-         OpenFiles_Data* data = &fdata->data;
+      for (const OpenFiles_FileData* fdata = pdata->files; fdata; fdata = fdata->next) {
+         const OpenFiles_Data* data = &fdata->data;
          char* entry = NULL;
          xAsprintf(&entry, "%5.5s %-7.7s %-4.4s %6.6s %*s %*s %*s  %s",
                    getDataForType(data, 'f'),
@@ -299,14 +304,9 @@ static void OpenFilesScreen_scan(InfoScreen* super) {
                    getDataForType(data, 'n'));
          InfoScreen_addLine(super, entry);
          free(entry);
-         OpenFiles_Data_clear(data);
-         OpenFiles_FileData* old = fdata;
-         fdata = fdata->next;
-         free(old);
       }
-      OpenFiles_Data_clear(&pdata->data);
    }
-   free(pdata);
+   OpenFiles_ProcessData_delete(pdata);
    Vector_insertionSort(super->lines);
    Vector_insertionSort(panel->items);
    Panel_setSelected(panel, idx);
