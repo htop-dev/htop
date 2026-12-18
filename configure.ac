@@ -227,6 +227,7 @@ if test "$my_htop_platform" = darwin; then
    AC_CHECK_MEMBERS([struct vm_statistics64.internal_page_count], [], [], [[#include <mach/mach_host.h>]])
 
    AC_CHECK_DECLS([kIOMainPortDefault], [], [], [[#include <IOKit/IOKitLib.h>]])
+   AC_CHECK_DECLS([vm_kernel_page_size], [], [], [[#include <mach/mach.h>]])
 fi
 
 # ----------------------------------------------------------------------
