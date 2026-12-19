@@ -212,20 +212,13 @@ static void Settings_defaultMeters(Settings* this, const Machine* host) {
    this->hColumns[1].modes[r++] = TEXT_METERMODE;
 }
 
-static const char* toFieldName(Hashtable* columns, int id, bool* enabled) {
-   if (id < 0) {
-      if (enabled)
-         *enabled = false;
+static const char* toFieldName(Hashtable* columns, int id) {
+   if (id < 0)
       return NULL;
-   }
    if (id >= ROW_DYNAMIC_FIELDS) {
       const DynamicColumn* column = DynamicColumn_lookup(columns, id);
-      if (enabled)
-         *enabled = column ? column->enabled : false;
       return column ? column->name : NULL;
    }
-   if (enabled)
-      *enabled = true;
    return Process_fields[id].name;
 }
 
@@ -233,7 +226,7 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
    if (isdigit((unsigned char)str[0])) {
       // This "+1" is for compatibility with the older enum format.
       int id = atoi(str) + 1;
-      if (toFieldName(columns, id, NULL)) {
+      if (toFieldName(columns, id)) {
          return id;
       }
    } else {
@@ -254,7 +247,7 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
       }
       // Fallback to iterative scan of table of fields by-name.
       for (int p = 1; p < LAST_PROCESSFIELD; p++) {
-         const char* pName = toFieldName(columns, p, NULL);
+         const char* pName = toFieldName(columns, p);
          if (pName && strcmp(pName, str) == 0)
             return p;
       }
@@ -264,7 +257,7 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
 
 // Keys from LAST_PROCESSFIELD upwards are dynamic columns (e.g. pcp-htop screens)
 static bool ScreenSettings_isValidSortKey(Hashtable* columns, int key) {
-   return key > 0 && toFieldName(columns, key, NULL) != NULL;
+   return key > 0 && toFieldName(columns, key) != NULL;
 }
 
 static int ScreenSettings_defaultSortDirection(int key) {
@@ -712,13 +705,13 @@ static void writeFields(OutputFunc of, FILE* fp,
    const char* sep = "";
    for (unsigned int i = 0; fields[i]; i++) {
       if (fields[i] < LAST_PROCESSFIELD && byName) {
-         const char* pName = toFieldName(columns, fields[i], NULL);
+         const char* pName = toFieldName(columns, fields[i]);
          of(fp, "%s%s", sep, pName);
       } else if (fields[i] >= LAST_PROCESSFIELD && byName) {
-         bool enabled;
-         const char* pName = toFieldName(columns, fields[i], &enabled);
-         if (enabled)
-            of(fp, "%sDynamic(%s)", sep, pName);
+         const char* pName = toFieldName(columns, fields[i]);
+         if (!pName)
+            continue;
+         of(fp, "%sDynamic(%s)", sep, pName);
       } else {
          // This "-1" is for compatibility with the older enum format.
          of(fp, "%s%d", sep, (int) fields[i] - 1);
@@ -731,7 +724,7 @@ static void writeFields(OutputFunc of, FILE* fp,
 // Dynamic columns are stored by name as Dynamic(name), as in writeFields()
 static void Settings_writeSortKey(OutputFunc of, FILE* fp, const char* setting,
                                   Hashtable* columns, int key, char separator) {
-   const char* name = toFieldName(columns, key, NULL);
+   const char* name = toFieldName(columns, key);
    if (!name)
       return;
 
