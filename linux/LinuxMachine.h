@@ -56,6 +56,7 @@ typedef struct CPUData_ {
    int ccdID;           /* same for each AMD chiplet */
    int coreIndex;       /* Normalized physical core ID */
    int threadIndex;     /* SMT thread index: 0 for first thread, 1 for second, etc. */
+   CPUCoreType coreType; /* performance or efficiency core on hybrid CPUs */
 
    bool online;
 } CPUData;
@@ -86,6 +87,8 @@ typedef struct LinuxMachine_ {
    memory_t availableMem;
 
    CPUData* cpuData;
+   bool* typeFetchOnline;          /* online state of each CPU (indexed like cpuData) when the core types were fetched */
+   unsigned int typeFetchCPUs;     /* existingCPUs when the core types were fetched */
 
    int maxPhysicalID;
    int maxCoreID;

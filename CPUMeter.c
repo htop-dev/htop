@@ -51,9 +51,22 @@ typedef struct CPUMeterData_ {
    Meter** shown;             /* the sub-meters currently shown, in display order */
 } CPUMeterData;
 
+/* Looked up on every update, as the core type of a CPU can become known
+   later, e.g. when it is brought online. */
+static void CPUMeter_updateCaptionColor(Meter* this) {
+   const Machine* host = this->host;
+   unsigned int cpu = this->param;
+
+   this->captionColor = METER_TEXT;
+   if (cpu > 0 && cpu <= host->existingCPUs && host->settings->shadowCPUEfficiencyCores &&
+       Machine_getCPUCoreType(host, cpu - 1) == CPU_CORE_TYPE_EFFICIENCY)
+      this->captionColor = CPU_EFFICIENCY_CORE;
+}
+
 static void CPUMeter_init(Meter* this) {
    unsigned int cpu = this->param;
    const Machine* host = this->host;
+   CPUMeter_updateCaptionColor(this);
    if (cpu == 0) {
       Meter_setCaption(this, "Avg");
    } else if (host->activeCPUs > 1) {
@@ -99,6 +112,8 @@ static void CPUMeter_updateValues(Meter* this) {
    } else {
       this->curAttributes = CPUMeter_attributes_summary;
    }
+
+   CPUMeter_updateCaptionColor(this);
 
    unsigned int cpu = this->param;
    if (cpu > host->existingCPUs) {

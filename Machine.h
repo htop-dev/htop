@@ -35,6 +35,13 @@ in the source distribution for its full text.
 typedef unsigned long long int memory_t;
 #define MEMORY_MAX ULLONG_MAX
 
+/* Core type of a CPU on hybrid processors (big.LITTLE, Intel P/E cores, Apple Silicon) */
+typedef enum CPUCoreType_ {
+   CPU_CORE_TYPE_UNKNOWN = 0,  /* not detected, or all cores are of the same type */
+   CPU_CORE_TYPE_PERFORMANCE,
+   CPU_CORE_TYPE_EFFICIENCY,
+} CPUCoreType;
+
 typedef struct Machine_ {
    struct Settings_* settings;
 
@@ -86,6 +93,8 @@ bool Machine_isCPUonline(const Machine* this, unsigned int id);
 int Machine_getCPUPhysicalCoreID(const Machine* this, unsigned int id);
 
 int Machine_getCPUThreadIndex(const Machine* this, unsigned int id);
+
+CPUCoreType Machine_getCPUCoreType(const Machine* this, unsigned int id);
 
 void Machine_populateTablesFromSettings(Machine* this, Settings* settings, Table* processTable);
 
