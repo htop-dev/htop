@@ -57,6 +57,7 @@ static void PCPDynamicScreens_appendDynamicColumns(PCPDynamicScreens* screens, P
 
          ht_key_t id = (ht_key_t) columns->count + LAST_PROCESSFIELD;
          Hashtable_put(columns->table, id, column);
+         column->key = id;
          columns->count++;
 
          if (j == 0) {
@@ -415,6 +416,6 @@ void PCPDynamicScreens_addAvailableColumns(Panel* availableColumns, Hashtable* s
          pmsprintf(description, sizeof(description), "%s - %s", title, text);
       else
          pmsprintf(description, sizeof(description), "%s", title);
-      Panel_add(availableColumns, (Object*) ListItem_new(description, j));
+      Panel_add(availableColumns, (Object*) ListItem_new(description, column->key));
    }
 }
