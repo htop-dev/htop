@@ -126,6 +126,7 @@ typedef enum ColorElements_ {
    CPU_SOFTIRQ,
    CPU_STEAL,
    CPU_GUEST,
+   CPU_EFFICIENCY_CORE,
    GPU_ENGINE_1,
    GPU_ENGINE_2,
    GPU_ENGINE_3,

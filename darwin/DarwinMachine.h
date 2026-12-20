@@ -25,6 +25,8 @@ typedef struct DarwinMachine_ {
 
    io_service_t GPUService;
 
+   CPUCoreType* cpuCoreTypes; /* per CPU, NULL unless a hybrid CPU was detected */
+
    ZfsArcStats zfs;
 } DarwinMachine;
 
