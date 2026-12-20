@@ -152,6 +152,142 @@ static void LinuxMachine_updateCPUcount(LinuxMachine* this) {
    super->existingCPUs = currExisting;
 }
 
+/* Sets types[cpu + 1] to coreType for every CPU in a sysfs CPU list file
+   (e.g. "0-7,16-23"). Returns the number of CPUs set. */
+static unsigned int LinuxMachine_readCPUListCoreType(const char* path, CPUCoreType* types, unsigned int existingCPUs, CPUCoreType coreType) {
+   char buffer[4096];
+   ssize_t res = Compat_readfile(path, buffer, sizeof(buffer));
+   /* A list that fills the buffer may have been cut off in the middle of a number */
+   if (res < 1 || (size_t)res >= sizeof(buffer) - 1)
+      return 0;
+
+   unsigned int count = 0;
+   const char* p = buffer;
+   for (;;) {
+      char* end;
+      unsigned long first = strtoul(p, &end, 10);
+      if (end == p)
+         break;
+
+      unsigned long last = first;
+      if (*end == '-') {
+         p = end + 1;
+         last = strtoul(p, &end, 10);
+         if (end == p || last < first)
+            break;
+      }
+
+      for (unsigned long cpu = first; cpu <= last && cpu < existingCPUs; cpu++) {
+         types[cpu + 1] = coreType;
+         count++;
+      }
+
+      if (*end != ',')
+         break;
+
+      p = end + 1;
+   }
+
+   return count;
+}
+
+static bool LinuxMachine_fetchCPUCoreTypesFromPMU(LinuxMachine* this) {
+   /* Hybrid Intel CPUs register one perf PMU per core type, each listing
+      its online CPUs: cpu_core for P-cores, cpu_atom for E-cores and
+      cpu_lowpower for the low power E-cores. */
+   const unsigned int existingCPUs = this->super.existingCPUs;
+   CPUCoreType types[existingCPUs + 1];
+   for (unsigned int i = 0; i <= existingCPUs; i++)
+      types[i] = CPU_CORE_TYPE_UNKNOWN;
+
+   unsigned int performance = LinuxMachine_readCPUListCoreType("/sys/devices/cpu_core/cpus", types, existingCPUs, CPU_CORE_TYPE_PERFORMANCE);
+   unsigned int efficiency = LinuxMachine_readCPUListCoreType("/sys/devices/cpu_atom/cpus", types, existingCPUs, CPU_CORE_TYPE_EFFICIENCY);
+   efficiency += LinuxMachine_readCPUListCoreType("/sys/devices/cpu_lowpower/cpus", types, existingCPUs, CPU_CORE_TYPE_EFFICIENCY);
+
+   /* Only lists showing both kinds of core are used. As offline CPUs are
+      left out of them, a CPU not listed keeps the type found before, e.g.
+      while all E-cores are offline. */
+   if (performance == 0 || efficiency == 0)
+      return false;
+
+   for (unsigned int i = 1; i <= existingCPUs; i++) {
+      if (types[i] != CPU_CORE_TYPE_UNKNOWN)
+         this->cpuData[i].coreType = types[i];
+   }
+
+   return true;
+}
+
+static bool LinuxMachine_readCPUCapacity(unsigned int cpu, unsigned long* capacity) {
+   char path[64];
+   xSnprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%u/cpu_capacity", cpu);
+
+   char buffer[16];
+   if (Compat_readfile(path, buffer, sizeof(buffer)) < 1)
+      return false;
+
+   char* end;
+   *capacity = strtoul(buffer, &end, 10);
+   return end != buffer;
+}
+
+static void LinuxMachine_fetchCPUCoreTypesFromCapacity(LinuxMachine* this) {
+   /* On ARM and RISC-V, cpu_capacity gives the relative performance of each
+      CPU, 1024 for the fastest. The CPUs with the lowest capacity are the
+      little cores of a big.LITTLE (or DynamIQ) system. */
+   const unsigned int existingCPUs = this->super.existingCPUs;
+   unsigned long minCapacity = ULONG_MAX;
+   unsigned long maxCapacity = 0;
+
+   for (unsigned int cpu = 0; cpu < existingCPUs; cpu++) {
+      unsigned long capacity;
+      if (!LinuxMachine_readCPUCapacity(cpu, &capacity))
+         continue;
+
+      minCapacity = MINIMUM(minCapacity, capacity);
+      maxCapacity = MAXIMUM(maxCapacity, capacity);
+   }
+
+   /* No capacity found, or all CPUs are alike */
+   if (minCapacity >= maxCapacity)
+      return;
+
+   for (unsigned int cpu = 0; cpu < existingCPUs; cpu++) {
+      unsigned long capacity;
+      if (!LinuxMachine_readCPUCapacity(cpu, &capacity))
+         continue;
+
+      this->cpuData[cpu + 1].coreType = capacity == minCapacity ? CPU_CORE_TYPE_EFFICIENCY : CPU_CORE_TYPE_PERFORMANCE;
+   }
+}
+
+static void LinuxMachine_fetchCPUCoreTypes(LinuxMachine* this) {
+   if (!LinuxMachine_fetchCPUCoreTypesFromPMU(this))
+      LinuxMachine_fetchCPUCoreTypesFromCapacity(this);
+
+   /* Remember which CPUs were online, as offline ones may have been missed */
+   const unsigned int existingCPUs = this->super.existingCPUs;
+   this->typeFetchOnline = xReallocArray(this->typeFetchOnline, existingCPUs + 1, sizeof(bool));
+   this->typeFetchCPUs = existingCPUs;
+   for (unsigned int i = 1; i <= existingCPUs; i++)
+      this->typeFetchOnline[i] = this->cpuData[i].online;
+}
+
+/* Whether CPUs were added or removed, or came online or went offline, since
+   the core types were fetched */
+static bool LinuxMachine_haveCPUsChangedSinceTypeFetch(const LinuxMachine* this) {
+   const unsigned int existingCPUs = this->super.existingCPUs;
+   if (existingCPUs != this->typeFetchCPUs)
+      return true;
+
+   for (unsigned int i = 1; i <= existingCPUs; i++) {
+      if (this->cpuData[i].online != this->typeFetchOnline[i])
+         return true;
+   }
+
+   return false;
+}
+
 static void LinuxMachine_scanMemoryInfo(LinuxMachine* this) {
    Machine* host = &this->super;
    memory_t availableMem = 0;
@@ -496,6 +632,11 @@ static void LinuxMachine_scanCPUTime(LinuxMachine* this) {
 
    LinuxMachine_updateCPUcount(this);
 
+   /* CPUs added or brought online since the core types were fetched may not
+      have a type yet */
+   if (LinuxMachine_haveCPUsChangedSinceTypeFetch(this))
+      LinuxMachine_fetchCPUCoreTypes(this);
+
    FILE* file = fopen(PROCSTATFILE, "r");
    if (!file)
       CRT_fatalError("Cannot open " PROCSTATFILE);
@@ -580,7 +721,10 @@ static void LinuxMachine_scanCPUTime(LinuxMachine* this) {
    for (unsigned int i = 0; i <= super->existingCPUs; i++) {
       if (!adjCpuIdProcessed[i]) {
          // Skipped an ID, but /proc/stat is ordered => threads in between are offline
+         // Keep the core type: it does not change, and an offline CPU may not be listed again
+         CPUCoreType coreType = this->cpuData[i].coreType;
          memset(&this->cpuData[i], 0, sizeof(CPUData));
+         this->cpuData[i].coreType = coreType;
       }
    }
 
@@ -935,6 +1079,7 @@ Machine* Machine_new(UsersTable* usersTable, uid_t userId) {
    #endif
    LinuxMachine_assignCCDs(this, ccds);
    LinuxMachine_computeThreadIndices(this);
+   LinuxMachine_fetchCPUCoreTypes(this);
 
    return super;
 }
@@ -952,6 +1097,7 @@ void Machine_delete(Machine* super) {
       gpuEngineData = next;
    }
 
+   free(this->typeFetchOnline);
    free(this->cpuData);
    free(this);
 }
@@ -975,4 +1121,11 @@ int Machine_getCPUThreadIndex(const Machine* super, unsigned int id) {
 
    assert(id < super->existingCPUs);
    return this->cpuData[id + 1].threadIndex;
+}
+
+CPUCoreType Machine_getCPUCoreType(const Machine* super, unsigned int id) {
+   const LinuxMachine* this = (const LinuxMachine*) super;
+
+   assert(id < super->existingCPUs);
+   return this->cpuData[id + 1].coreType;
 }

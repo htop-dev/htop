@@ -17,6 +17,8 @@ in the source distribution for its full text.
 #include <sys/mman.h>
 #include <sys/sysctl.h>
 #include <Availability.h>
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
 
 #include "CRT.h"
 #include "Machine.h"
@@ -80,6 +82,59 @@ static void DarwinMachine_getVMStats(DarwinMachine* this) {
 #endif
 }
 
+static void DarwinMachine_fetchCPUCoreTypes(DarwinMachine* this) {
+   /* On Apple Silicon each CPU node of the device tree carries the type of
+      its cluster: "E" for efficiency cores, "P" (or another letter) for the
+      faster ones. Intel Macs have no such property. */
+   const unsigned int existingCPUs = this->super.existingCPUs;
+
+   io_registry_entry_t cpus = IORegistryEntryFromPath(kIOMainPortDefault, kIODeviceTreePlane ":/cpus");
+   if (cpus == IO_OBJECT_NULL)
+      return;
+
+   io_iterator_t iterator;
+   kern_return_t ret = IORegistryEntryGetChildIterator(cpus, kIODeviceTreePlane, &iterator);
+   IOObjectRelease(cpus);
+   if (ret != KERN_SUCCESS)
+      return;
+
+   CPUCoreType* types = xCalloc(existingCPUs, sizeof(CPUCoreType));
+   unsigned int found = 0;
+   unsigned int efficiency = 0;
+
+   io_registry_entry_t cpu;
+   while ((cpu = IOIteratorNext(iterator)) != IO_OBJECT_NULL) {
+      CFTypeRef idRef = IORegistryEntryCreateCFProperty(cpu, CFSTR("logical-cpu-id"), kCFAllocatorDefault, 0);
+      CFTypeRef typeRef = IORegistryEntryCreateCFProperty(cpu, CFSTR("cluster-type"), kCFAllocatorDefault, 0);
+
+      int id = -1;
+      if (idRef && CFGetTypeID(idRef) == CFNumberGetTypeID())
+         CFNumberGetValue((CFNumberRef)idRef, kCFNumberIntType, &id);
+
+      if (id >= 0 && (unsigned int)id < existingCPUs && types[id] == CPU_CORE_TYPE_UNKNOWN &&
+          typeRef && CFGetTypeID(typeRef) == CFDataGetTypeID() && CFDataGetLength((CFDataRef)typeRef) > 0) {
+         bool isEfficiency = CFDataGetBytePtr((CFDataRef)typeRef)[0] == 'E';
+         types[id] = isEfficiency ? CPU_CORE_TYPE_EFFICIENCY : CPU_CORE_TYPE_PERFORMANCE;
+         found++;
+         if (isEfficiency)
+            efficiency++;
+      }
+
+      if (idRef)
+         CFRelease(idRef);
+      if (typeRef)
+         CFRelease(typeRef);
+      IOObjectRelease(cpu);
+   }
+   IOObjectRelease(iterator);
+
+   /* Only use the types if every CPU has one and both kinds of core exist */
+   if (found == existingCPUs && efficiency > 0 && efficiency < found)
+      this->cpuCoreTypes = types;
+   else
+      free(types);
+}
+
 void Machine_scan(Machine* super) {
    DarwinMachine* host = (DarwinMachine*) super;
 
@@ -102,6 +157,7 @@ Machine* Machine_new(UsersTable* usersTable, uid_t userId) {
    super->existingCPUs = super->activeCPUs;
    DarwinMachine_getHostInfo(&this->host_info);
    DarwinMachine_allocateCPULoadInfo(&this->curr_load);
+   DarwinMachine_fetchCPUCoreTypes(this);
 
    /* Initialize the VM statistics */
    DarwinMachine_getVMStats(this);
@@ -123,6 +179,7 @@ void Machine_delete(Machine* super) {
 
    IOObjectRelease(this->GPUService);
 
+   free(this->cpuCoreTypes);
    DarwinMachine_freeCPULoadInfo(&this->prev_load);
 
    Machine_done(super);
@@ -148,4 +205,11 @@ int Machine_getCPUThreadIndex(const Machine* host, unsigned int id) {
    assert(id < host->existingCPUs);
    (void) host; (void) id;
    return 0;
+}
+
+CPUCoreType Machine_getCPUCoreType(const Machine* host, unsigned int id) {
+   const DarwinMachine* this = (const DarwinMachine*) host;
+
+   assert(id < host->existingCPUs);
+   return this->cpuCoreTypes ? this->cpuCoreTypes[id] : CPU_CORE_TYPE_UNKNOWN;
 }
