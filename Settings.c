@@ -332,8 +332,6 @@ ScreenSettings* Settings_newScreen(Settings* this, const ScreenDefaults* default
 }
 
 ScreenSettings* Settings_newDynamicScreen(Settings* this, const char* tab, const DynamicScreen* screen, Table* table) {
-   int sortKey = toFieldIndex(this->dynamicColumns, screen->columnKeys);
-
    ScreenSettings* ss = xMalloc(sizeof(ScreenSettings));
    *ss = (ScreenSettings) {
       .heading = xStrdup(tab),
@@ -342,9 +340,23 @@ ScreenSettings* Settings_newDynamicScreen(Settings* this, const char* tab, const
       .fields = xCalloc(LAST_PROCESSFIELD, sizeof(ProcessField)),
       .direction = screen->direction,
       .treeDirection = 1,
-      .sortKey = sortKey,
+      .sortKey = -1,
    };
-   return Settings_initScreenSettings(ss, this, screen->columnKeys);
+   Settings_initScreenSettings(ss, this, screen->columnKeys);
+
+   // Only the columns of this screen can sort its instances.
+   if (screen->sortKey) {
+      int key = toFieldIndex(this->dynamicColumns, screen->sortKey);
+      for (unsigned int i = 0; ss->fields[i]; i++) {
+         if (ss->fields[i] != key)
+            continue;
+         ss->sortKey = key;
+         if (ss->direction != 1 && ss->direction != -1)
+            ss->direction = ScreenSettings_defaultSortDirection(key);
+         break;
+      }
+   }
+   return ss;
 }
 
 void ScreenSettings_delete(ScreenSettings* this) {
