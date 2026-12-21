@@ -441,6 +441,7 @@ int CommandLine_run(int argc, char** argv) {
    Header_populateFromSettings(header);
 
    int colorSchemeFromConfig = settings->colorScheme;
+   int delayFromConfig = settings->delay;
 
    if (flags.delay != -1)
       settings->delay = flags.delay;
@@ -520,6 +521,10 @@ int CommandLine_run(int argc, char** argv) {
    CRT_done();
 
    if (settings->changed) {
+      // Keep the command-line delay temporary unless Setup selected a different interval.
+      if (flags.delay != -1 && settings->delay == flags.delay)
+         settings->delay = delayFromConfig;
+
 #ifndef NDEBUG
       if (!String_eq(settings->initialFilename, settings->filename))
          fprintf(stderr, "Configuration %s was resolved to %s\n", settings->initialFilename, settings->filename);
