@@ -73,6 +73,7 @@ typedef struct Settings_ {
 
    int colorScheme;
    int delay;
+   bool delayEdited;
 
    bool countCPUsFromOne;
    bool detailedCPUTime;

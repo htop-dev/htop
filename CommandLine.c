@@ -521,8 +521,8 @@ int CommandLine_run(int argc, char** argv) {
    CRT_done();
 
    if (settings->changed) {
-      // Keep the command-line delay temporary unless Setup selected a different interval.
-      if (flags.delay != -1 && settings->delay == flags.delay)
+      // Keep the command-line delay temporary unless Setup explicitly set the interval.
+      if (flags.delay != -1 && !settings->delayEdited)
          settings->delay = delayFromConfig;
 
 #ifndef NDEBUG

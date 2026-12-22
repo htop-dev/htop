@@ -38,6 +38,7 @@ static HandlerResult DisplayOptionsPanel_eventHandler(Panel* super, int ch) {
 
    HandlerResult result = IGNORED;
    bool settingsChanged = false;
+   bool selectionChanged = false;
    OptionItem* selected = (OptionItem*) Panel_getSelected(super);
 
    if (!selected) {
@@ -178,7 +179,7 @@ static HandlerResult DisplayOptionsPanel_eventHandler(Panel* super, int ch) {
             selected = (OptionItem*) Panel_getSelected(super);
             if (previous != selected) {
                result = HANDLED;
-               settingsChanged = true;
+               selectionChanged = true;
             }
          }
          /* FALLTHROUGH */
@@ -225,7 +226,10 @@ static HandlerResult DisplayOptionsPanel_eventHandler(Panel* super, int ch) {
 
    #undef SET_EDIT_CURSOR
 
-   if (settingsChanged) {
+   if (settingsChanged && numItem && numItem->ref == &this->settings->delay)
+      this->settings->delayEdited = true;
+
+   if (settingsChanged || selectionChanged) {
       this->settings->changed = true;
       this->settings->lastUpdate++;
       CRT_updateDelay();
