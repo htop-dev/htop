@@ -32,6 +32,11 @@ in the source distribution for its full text.
 #include "Table.h"
 #include "XUtils.h"
 
+#ifdef HAVE_LIBNCURSESW
+#include <wchar.h>
+#include <wctype.h>
+#endif
+
 #if defined(MAJOR_IN_MKDEV)
 #include <sys/mkdev.h>
 #endif
@@ -587,6 +592,446 @@ static inline char processStateChar(ProcessState state) {
    }
 }
 
+typedef enum {
+   PATH_COMP_FULL,       // "postgresql"
+   PATH_COMP_SHORT,      // "postgre~"
+   PATH_COMP_COLLAPSED,  // "l~~"
+   PATH_COMP_OMITTED,    // absorbed into a preceding COLLAPSED component
+   PATH_COMP_MIDDLE      // "m~n" (final component only)
+} PathCompState;
+
+typedef struct {
+   const char* start;
+   size_t len;           // total byte length
+   size_t width;         // total display column width
+   size_t charCount;     // total decoded character count
+   size_t prefixLen;     // kept prefix in bytes
+   size_t prefixWidth;   // kept prefix display width
+   size_t suffixLen;     // kept suffix in bytes (MIDDLE only)
+   size_t suffixWidth;   // kept suffix display width (MIDDLE only)
+   PathCompState state;
+} PathComponent;
+
+static size_t PathComponent_width(const PathComponent* comp) {
+   switch (comp->state) {
+      case PATH_COMP_FULL:
+         return comp->width;
+      case PATH_COMP_SHORT:
+         return comp->prefixWidth + 1;
+      case PATH_COMP_COLLAPSED:
+         return comp->prefixWidth + 2;
+      case PATH_COMP_MIDDLE:
+         return comp->prefixWidth + 1 + comp->suffixWidth;
+      case PATH_COMP_OMITTED:
+         return 0;
+   }
+   assert(0);
+   return 0;
+}
+
+static void Process_appendBytes(char* out, size_t outSize, size_t* pos, const char* src, size_t len) {
+   if (*pos >= outSize - 1)
+      return;
+
+   size_t avail = (outSize - 1) - *pos;
+   size_t toCopy = len < avail ? len : avail;
+   if (toCopy == 0)
+      return;
+
+   memcpy(out + *pos, src, toCopy);
+   *pos += toCopy;
+}
+
+static void Process_decodeNextChar(const char* s, size_t len, size_t* byteStep, size_t* colWidth) {
+   assert(len > 0);
+   unsigned char ch = (unsigned char)s[0];
+   if (ch >= 0x20 && ch < 0x7f) {
+      *byteStep = 1;
+      *colWidth = 1;
+      return;
+   }
+
+#ifdef HAVE_LIBNCURSESW
+   mbstate_t ps = { 0 };
+   wchar_t wc;
+   size_t ret = mbrtowc(&wc, s, len, &ps);
+   if (ret == (size_t)-1 || ret == 0) {
+      *byteStep = 1;
+      *colWidth = 1;
+   } else if (ret == (size_t)-2) {
+      *byteStep = len;
+      *colWidth = 1;
+   } else {
+      int w = iswprint(wc) ? wcwidth(wc) : 1;
+      *byteStep = ret;
+      *colWidth = w >= 0 ? (size_t)w : 1;
+   }
+#else
+   (void) len;
+   *byteStep = 1;
+   *colWidth = 1;
+#endif
+}
+
+static size_t Process_measureWidth(const char* s, size_t byteLen, size_t* charCount) {
+   size_t offset = 0;
+   size_t cols = 0;
+   size_t chars = 0;
+
+   while (offset < byteLen) {
+      size_t step = 0;
+      size_t w = 0;
+      Process_decodeNextChar(s + offset, byteLen - offset, &step, &w);
+      offset += step;
+      cols += w;
+      chars++;
+   }
+
+   if (charCount)
+      *charCount = chars;
+   return cols;
+}
+
+static void Process_firstCharBounds(const PathComponent* comp, size_t* bytes, size_t* width) {
+   Process_decodeNextChar(comp->start, comp->len, bytes, width);
+}
+
+static void Process_lastCharBounds(const PathComponent* comp, size_t* bytes, size_t* width) {
+   size_t offset = 0;
+   size_t lastOffset = 0;
+   size_t lastW = 0;
+   while (offset < comp->len) {
+      size_t step = 0;
+      size_t w = 0;
+      Process_decodeNextChar(comp->start + offset, comp->len - offset, &step, &w);
+      lastOffset = offset;
+      lastW = w;
+      offset += step;
+   }
+   *bytes = comp->len - lastOffset;
+   *width = lastW;
+}
+
+static void Process_collapseParents(PathComponent* comps, size_t compCount, size_t* totalWidth, size_t maxWidth) {
+   if (compCount < 3)
+      return;
+
+   for (size_t k = compCount - 2; k > 0 && *totalWidth > maxWidth; k--) {
+      PathComponent* anchor = &comps[k - 1];
+      PathComponent* victim = &comps[k];
+
+      size_t firstBytes = 0, firstWidth = 0;
+      Process_firstCharBounds(anchor, &firstBytes, &firstWidth);
+
+      size_t oldCombined = PathComponent_width(anchor) + 1 + PathComponent_width(victim);
+      size_t collapsedWidth = firstWidth + 2;
+      // Avoid a 0-savings (or widening) collapse on the last remaining pair
+      if (k == 1 && oldCombined <= collapsedWidth)
+         break;
+
+      anchor->state = PATH_COMP_COLLAPSED;
+      anchor->prefixLen = firstBytes;
+      anchor->prefixWidth = firstWidth;
+      victim->state = PATH_COMP_OMITTED;
+
+      if (oldCombined >= collapsedWidth)
+         *totalWidth -= (oldCombined - collapsedWidth);
+      else
+         *totalWidth += (collapsedWidth - oldCombined);
+   }
+}
+
+static void Process_shortenMiddle(PathComponent* comp, size_t* totalWidth, size_t maxWidth) {
+   if (*totalWidth <= maxWidth || comp->charCount <= 2)
+      return;
+
+   size_t firstBytes = 0, firstWidth = 0;
+   size_t lastBytes = 0, lastWidth = 0;
+   Process_firstCharBounds(comp, &firstBytes, &firstWidth);
+   Process_lastCharBounds(comp, &lastBytes, &lastWidth);
+
+   size_t minMiddleWidth = firstWidth + 1 + lastWidth;
+   if (minMiddleWidth >= comp->width)
+      return;
+
+   size_t excess = *totalWidth - maxWidth;
+   size_t targetWidth = comp->width > excess ? comp->width - excess : 0;
+   if (targetWidth < minMiddleWidth)
+      targetWidth = minMiddleWidth;
+   size_t budget = targetWidth - 1; // reserve 1 column for '~'
+
+   size_t pBytes = firstBytes, pWidth = firstWidth;
+   size_t sStart = comp->len - lastBytes, sWidth = lastWidth;
+   bool tryPrefix = true; // favor front on odd budgets
+   bool prefixDone = false, suffixDone = false;
+
+   while (pBytes < sStart && (!prefixDone || !suffixDone)) {
+      if (tryPrefix && !prefixDone) {
+         size_t step = 0, w = 0;
+         Process_decodeNextChar(comp->start + pBytes, sStart - pBytes, &step, &w);
+         if (pBytes + step < sStart && pWidth + sWidth + w <= budget) {
+            pBytes += step;
+            pWidth += w;
+         } else {
+            prefixDone = true;
+         }
+         tryPrefix = false;
+      } else if (!suffixDone) {
+         size_t offset = pBytes;
+         size_t prevOffset = pBytes;
+         size_t prevW = 0;
+         while (offset < sStart) {
+            size_t step = 0, w = 0;
+            Process_decodeNextChar(comp->start + offset, sStart - offset, &step, &w);
+            prevOffset = offset;
+            prevW = w;
+            offset += step;
+         }
+         if (prevOffset > pBytes && pWidth + sWidth + prevW <= budget) {
+            sStart = prevOffset;
+            sWidth += prevW;
+         } else {
+            suffixDone = true;
+         }
+         tryPrefix = true;
+      } else {
+         tryPrefix = true;
+      }
+   }
+
+   size_t newWidth = pWidth + 1 + sWidth;
+   if (newWidth >= comp->width)
+      return;
+
+   comp->state = PATH_COMP_MIDDLE;
+   comp->prefixLen = pBytes;
+   comp->prefixWidth = pWidth;
+   comp->suffixLen = comp->len - sStart;
+   comp->suffixWidth = sWidth;
+   *totalWidth -= (comp->width - newWidth);
+}
+
+static const char* Process_shortenPath(const char* path, char* out, size_t outSize, size_t maxWidth, char** heapOut) {
+   if (heapOut)
+      *heapOut = NULL;
+
+   if (!path || path[0] == '\0')
+      return "";
+
+   size_t pathLen = strlen(path);
+   if (Process_measureWidth(path, pathLen, NULL) <= maxWidth)
+      return path;
+
+   if (outSize == 0 && !heapOut)
+      return "";
+   if (outSize == 1 && !heapOut) {
+      out[0] = '\0';
+      return out;
+   }
+
+   bool leadingSlash = (path[0] == '/');
+
+   size_t compCount = 0;
+   const char* p = path;
+   while (*p != '\0') {
+      while (*p == '/')
+         p++;
+      if (*p == '\0')
+         break;
+      compCount++;
+      while (*p != '\0' && *p != '/')
+         p++;
+   }
+
+   if (compCount == 0)
+      return leadingSlash ? "/" : "";
+
+   PathComponent stackComps[64];
+   PathComponent* comps = stackComps;
+   if (compCount > sizeof(stackComps) / sizeof(stackComps[0]))
+      comps = xCalloc(compCount, sizeof(PathComponent));
+
+   size_t idx = 0;
+   p = path;
+   while (*p != '\0') {
+      while (*p == '/')
+         p++;
+      if (*p == '\0')
+         break;
+      const char* segStart = p;
+      while (*p != '\0' && *p != '/')
+         p++;
+      comps[idx].start = segStart;
+      comps[idx].len = (size_t)(p - segStart);
+      comps[idx].width = Process_measureWidth(comps[idx].start, comps[idx].len, &comps[idx].charCount);
+      comps[idx].prefixLen = 0;
+      comps[idx].prefixWidth = 0;
+      comps[idx].suffixLen = 0;
+      comps[idx].suffixWidth = 0;
+      comps[idx].state = PATH_COMP_FULL;
+      idx++;
+   }
+
+   size_t totalWidth = leadingSlash ? 1 : 0;
+   for (size_t i = 0; i < compCount; i++) {
+      if (i > 0)
+         totalWidth++;
+      totalWidth += PathComponent_width(&comps[i]);
+   }
+
+   if (totalWidth > maxWidth) {
+      // Back-shorten parent components right-to-left using display column widths
+      for (size_t i = compCount - 1; i > 0 && totalWidth > maxWidth; i--) {
+         PathComponent* c = &comps[i - 1];
+         if (c->charCount <= 2)
+            continue;
+
+         size_t firstBytes = 0, firstWidth = 0;
+         Process_firstCharBounds(c, &firstBytes, &firstWidth);
+         if (firstWidth + 1 >= c->width)
+            continue; // e.g. combining marks where "<first>~" saves 0 columns
+
+         size_t excess = totalWidth - maxWidth;
+         size_t targetWidth = c->width > excess ? c->width - excess : 0;
+         size_t maxPrefixWidth = targetWidth > 1 ? targetWidth - 1 : 0;
+
+         size_t pBytes = firstBytes;
+         size_t pWidth = firstWidth;
+         size_t offset = firstBytes;
+         while (offset < c->len) {
+            size_t step = 0;
+            size_t w = 0;
+            Process_decodeNextChar(c->start + offset, c->len - offset, &step, &w);
+            if (pWidth + w > maxPrefixWidth)
+               break;
+            pBytes += step;
+            pWidth += w;
+            offset += step;
+         }
+
+         size_t newWidth = pWidth + 1;
+         if (newWidth >= c->width)
+            continue;
+
+         c->state = PATH_COMP_SHORT;
+         c->prefixLen = pBytes;
+         c->prefixWidth = pWidth;
+         totalWidth -= (c->width - newWidth);
+      }
+   }
+
+   if (totalWidth > maxWidth) {
+      size_t maxCollapseSave = 0;
+      if (compCount >= 3) {
+         size_t parentsWidth = compCount - 2; // slashes between parent components
+         for (size_t i = 0; i < compCount - 1; i++)
+            parentsWidth += PathComponent_width(&comps[i]);
+         size_t anchorFirstBytes = 0, anchorFirstWidth = 0;
+         Process_firstCharBounds(&comps[0], &anchorFirstBytes, &anchorFirstWidth);
+         size_t minCollapsedWidth = anchorFirstWidth + 2;
+         if (parentsWidth > minCollapsedWidth)
+            maxCollapseSave = parentsWidth - minCollapsedWidth;
+      }
+
+      PathComponent* last = &comps[compCount - 1];
+      size_t maxFinalSave = 0;
+      if (last->charCount > 2) {
+         size_t firstBytes = 0, firstWidth = 0;
+         size_t lastBytes = 0, lastWidth = 0;
+         Process_firstCharBounds(last, &firstBytes, &firstWidth);
+         Process_lastCharBounds(last, &lastBytes, &lastWidth);
+         size_t minMiddleWidth = firstWidth + 1 + lastWidth;
+         if (last->width > minMiddleWidth)
+            maxFinalSave = last->width - minMiddleWidth;
+      }
+
+      // Prioritize whichever pass can reclaim more width
+      if (maxFinalSave > maxCollapseSave) {
+         Process_shortenMiddle(last, &totalWidth, maxWidth);
+         Process_collapseParents(comps, compCount, &totalWidth, maxWidth);
+      } else {
+         Process_collapseParents(comps, compCount, &totalWidth, maxWidth);
+         Process_shortenMiddle(last, &totalWidth, maxWidth);
+      }
+   }
+
+   size_t neededBytes = 0;
+   bool countSlash = leadingSlash;
+   for (size_t i = 0; i < compCount; i++) {
+      const PathComponent* c = &comps[i];
+      if (c->state == PATH_COMP_OMITTED)
+         continue;
+
+      if (countSlash)
+         neededBytes++;
+      countSlash = true;
+
+      switch (c->state) {
+         case PATH_COMP_FULL:
+            neededBytes += c->len;
+            break;
+         case PATH_COMP_SHORT:
+            neededBytes += c->prefixLen + 1;
+            break;
+         case PATH_COMP_COLLAPSED:
+            neededBytes += c->prefixLen + 2;
+            break;
+         case PATH_COMP_MIDDLE:
+            neededBytes += c->prefixLen + 1 + c->suffixLen;
+            break;
+         case PATH_COMP_OMITTED:
+            break;
+      }
+   }
+
+   char* dst = out;
+   size_t dstSize = outSize;
+   if (heapOut && neededBytes + 1 > outSize) {
+      dst = xMalloc(neededBytes + 1);
+      dstSize = neededBytes + 1;
+      *heapOut = dst;
+   }
+
+   size_t pos = 0;
+   bool needSlash = leadingSlash;
+   for (size_t i = 0; i < compCount; i++) {
+      const PathComponent* c = &comps[i];
+      if (c->state == PATH_COMP_OMITTED)
+         continue;
+
+      if (needSlash)
+         Process_appendBytes(dst, dstSize, &pos, "/", 1);
+      needSlash = true;
+
+      switch (c->state) {
+         case PATH_COMP_FULL:
+            Process_appendBytes(dst, dstSize, &pos, c->start, c->len);
+            break;
+         case PATH_COMP_SHORT:
+            Process_appendBytes(dst, dstSize, &pos, c->start, c->prefixLen);
+            Process_appendBytes(dst, dstSize, &pos, "~", 1);
+            break;
+         case PATH_COMP_COLLAPSED:
+            Process_appendBytes(dst, dstSize, &pos, c->start, c->prefixLen);
+            Process_appendBytes(dst, dstSize, &pos, "~~", 2);
+            break;
+         case PATH_COMP_MIDDLE:
+            Process_appendBytes(dst, dstSize, &pos, c->start, c->prefixLen);
+            Process_appendBytes(dst, dstSize, &pos, "~", 1);
+            Process_appendBytes(dst, dstSize, &pos, c->start + (c->len - c->suffixLen), c->suffixLen);
+            break;
+         case PATH_COMP_OMITTED:
+            break;
+      }
+   }
+   dst[pos] = '\0';
+
+   if (comps != stackComps)
+      free(comps);
+
+   return dst;
+}
+
 static void Process_rowWriteField(const Row* super, RichString* str, RowField field) {
    const Process* this = (const Process*) super;
    assert(Object_isA((const Object*) this, (const ObjectClass*) &Process_class));
@@ -673,7 +1118,9 @@ void Process_writeField(const Process* this, RichString* str, RowField field) {
       return;
    }
    case CWD: {
+      const unsigned int cwdWidth = 25;
       const char* cwd;
+      char* heapCwd = NULL;
       if (!this->procCwd) {
          attr = CRT_colors[PROCESS_SHADOW];
          cwd = "N/A";
@@ -681,9 +1128,10 @@ void Process_writeField(const Process* this, RichString* str, RowField field) {
          attr = CRT_colors[PROCESS_SHADOW];
          cwd = "main thread terminated";
       } else {
-         cwd = this->procCwd;
+         cwd = Process_shortenPath(this->procCwd, buffer, sizeof(buffer), cwdWidth, &heapCwd);
       }
-      Row_printLeftAlignedField(str, attr, cwd, 25);
+      Row_printLeftAlignedField(str, attr, cwd, cwdWidth);
+      free(heapCwd);
       return;
    }
    case ELAPSED: {
@@ -763,10 +1211,10 @@ void Process_writeField(const Process* this, RichString* str, RowField field) {
    case PROCESSOR: xSnprintf(buffer, n, "%3d ", Settings_cpuId(settings, this->processor)); break;
    case SCHEDULERPOLICY: {
       const char* schedPolStr = "N/A";
-#ifdef SCHEDULER_SUPPORT
-      if (this->scheduling_policy >= 0)
-         schedPolStr = Scheduling_formatPolicy(this->scheduling_policy);
-#endif
+      #ifdef SCHEDULER_SUPPORT
+         if (this->scheduling_policy >= 0)
+            schedPolStr = Scheduling_formatPolicy(this->scheduling_policy);
+      #endif
       xSnprintf(buffer, n, "%-5s ", schedPolStr);
       break;
    }
