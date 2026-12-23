@@ -614,16 +614,16 @@ typedef struct {
 
 static size_t PathComponent_width(const PathComponent* comp) {
    switch (comp->state) {
-   case PATH_COMP_FULL:
-      return comp->width;
-   case PATH_COMP_SHORT:
-      return comp->prefixWidth + 1;
-   case PATH_COMP_COLLAPSED:
-      return comp->prefixWidth + 2;
-   case PATH_COMP_MIDDLE:
-      return comp->prefixWidth + 1 + comp->suffixWidth;
-   case PATH_COMP_OMITTED:
-      return 0;
+      case PATH_COMP_FULL:
+         return comp->width;
+      case PATH_COMP_SHORT:
+         return comp->prefixWidth + 1;
+      case PATH_COMP_COLLAPSED:
+         return comp->prefixWidth + 2;
+      case PATH_COMP_MIDDLE:
+         return comp->prefixWidth + 1 + comp->suffixWidth;
+      case PATH_COMP_OMITTED:
+         return 0;
    }
    assert(0);
    return 0;
@@ -667,7 +667,7 @@ static void Process_decodeNextChar(const char* s, size_t len, size_t* byteStep, 
       *colWidth = w >= 0 ? (size_t)w : 1;
    }
 #else
-(void) len;
+   (void) len;
    *byteStep = 1;
    *colWidth = 1;
 #endif
@@ -811,21 +811,22 @@ static void Process_shortenMiddle(PathComponent* comp, size_t* totalWidth, size_
    *totalWidth -= (comp->width - newWidth);
 }
 
-static void Process_shortenPath(const char* path, char* out, size_t outSize, size_t maxWidth) {
-   if (outSize == 0)
-      return;
+static const char* Process_shortenPath(const char* path, char* out, size_t outSize, size_t maxWidth, char** heapOut) {
+   if (heapOut)
+      *heapOut = NULL;
 
-   if (!path || path[0] == '\0' || outSize == 1) {
-      out[0] = '\0';
-      return;
-   }
+   if (!path || path[0] == '\0')
+      return "";
 
    size_t pathLen = strlen(path);
-   if (Process_measureWidth(path, pathLen, NULL) <= maxWidth) {
-      size_t copyLen = pathLen < outSize - 1 ? pathLen : outSize - 1;
-      memcpy(out, path, copyLen);
-      out[copyLen] = '\0';
-      return;
+   if (Process_measureWidth(path, pathLen, NULL) <= maxWidth)
+      return path;
+
+   if (outSize == 0 && !heapOut)
+      return "";
+   if (outSize == 1 && !heapOut) {
+      out[0] = '\0';
+      return out;
    }
 
    bool leadingSlash = (path[0] == '/');
@@ -842,15 +843,8 @@ static void Process_shortenPath(const char* path, char* out, size_t outSize, siz
          p++;
    }
 
-   if (compCount == 0) {
-      if (leadingSlash) {
-         out[0] = '/';
-         out[1] = '\0';
-      } else {
-         out[0] = '\0';
-      }
-      return;
-   }
+   if (compCount == 0)
+      return leadingSlash ? "/" : "";
 
    PathComponent stackComps[64];
    PathComponent* comps = stackComps;
@@ -889,13 +883,13 @@ static void Process_shortenPath(const char* path, char* out, size_t outSize, siz
       // Back-shorten parent components right-to-left using display column widths
       for (size_t i = compCount - 1; i > 0 && totalWidth > maxWidth; i--) {
          PathComponent* c = &comps[i - 1];
-         if (c->charCount <= 1)
+         if (c->charCount <= 2)
             continue;
 
          size_t firstBytes = 0, firstWidth = 0;
          Process_firstCharBounds(c, &firstBytes, &firstWidth);
          if (firstWidth + 1 >= c->width)
-            continue; // e.g. 2-char ASCII "12": "1~" saves 0 columns
+            continue; // e.g. combining marks where "<first>~" saves 0 columns
 
          size_t excess = totalWidth - maxWidth;
          size_t targetWidth = c->width > excess ? c->width - excess : 0;
@@ -961,6 +955,43 @@ static void Process_shortenPath(const char* path, char* out, size_t outSize, siz
       }
    }
 
+   size_t neededBytes = 0;
+   bool countSlash = leadingSlash;
+   for (size_t i = 0; i < compCount; i++) {
+      const PathComponent* c = &comps[i];
+      if (c->state == PATH_COMP_OMITTED)
+         continue;
+
+      if (countSlash)
+         neededBytes++;
+      countSlash = true;
+
+      switch (c->state) {
+         case PATH_COMP_FULL:
+            neededBytes += c->len;
+            break;
+         case PATH_COMP_SHORT:
+            neededBytes += c->prefixLen + 1;
+            break;
+         case PATH_COMP_COLLAPSED:
+            neededBytes += c->prefixLen + 2;
+            break;
+         case PATH_COMP_MIDDLE:
+            neededBytes += c->prefixLen + 1 + c->suffixLen;
+            break;
+         case PATH_COMP_OMITTED:
+            break;
+      }
+   }
+
+   char* dst = out;
+   size_t dstSize = outSize;
+   if (heapOut && neededBytes + 1 > outSize) {
+      dst = xMalloc(neededBytes + 1);
+      dstSize = neededBytes + 1;
+      *heapOut = dst;
+   }
+
    size_t pos = 0;
    bool needSlash = leadingSlash;
    for (size_t i = 0; i < compCount; i++) {
@@ -969,34 +1000,36 @@ static void Process_shortenPath(const char* path, char* out, size_t outSize, siz
          continue;
 
       if (needSlash)
-         Process_appendBytes(out, outSize, &pos, "/", 1);
+         Process_appendBytes(dst, dstSize, &pos, "/", 1);
       needSlash = true;
 
       switch (c->state) {
          case PATH_COMP_FULL:
-            Process_appendBytes(out, outSize, &pos, c->start, c->len);
+            Process_appendBytes(dst, dstSize, &pos, c->start, c->len);
             break;
          case PATH_COMP_SHORT:
-            Process_appendBytes(out, outSize, &pos, c->start, c->prefixLen);
-            Process_appendBytes(out, outSize, &pos, "~", 1);
+            Process_appendBytes(dst, dstSize, &pos, c->start, c->prefixLen);
+            Process_appendBytes(dst, dstSize, &pos, "~", 1);
             break;
          case PATH_COMP_COLLAPSED:
-            Process_appendBytes(out, outSize, &pos, c->start, c->prefixLen);
-            Process_appendBytes(out, outSize, &pos, "~~", 2);
+            Process_appendBytes(dst, dstSize, &pos, c->start, c->prefixLen);
+            Process_appendBytes(dst, dstSize, &pos, "~~", 2);
             break;
          case PATH_COMP_MIDDLE:
-            Process_appendBytes(out, outSize, &pos, c->start, c->prefixLen);
-            Process_appendBytes(out, outSize, &pos, "~", 1);
-            Process_appendBytes(out, outSize, &pos, c->start + (c->len - c->suffixLen), c->suffixLen);
+            Process_appendBytes(dst, dstSize, &pos, c->start, c->prefixLen);
+            Process_appendBytes(dst, dstSize, &pos, "~", 1);
+            Process_appendBytes(dst, dstSize, &pos, c->start + (c->len - c->suffixLen), c->suffixLen);
             break;
          case PATH_COMP_OMITTED:
             break;
       }
    }
-   out[pos] = '\0';
+   dst[pos] = '\0';
 
    if (comps != stackComps)
       free(comps);
+
+   return dst;
 }
 
 static void Process_rowWriteField(const Row* super, RichString* str, RowField field) {
@@ -1084,10 +1117,10 @@ void Process_writeField(const Process* this, RichString* str, RowField field) {
       Row_printLeftAlignedField(str, attr, procExe, TASK_COMM_LEN - 1);
       return;
    }
-
    case CWD: {
       const unsigned int cwdWidth = 25;
       const char* cwd;
+      char* heapCwd = NULL;
       if (!this->procCwd) {
          attr = CRT_colors[PROCESS_SHADOW];
          cwd = "N/A";
@@ -1095,13 +1128,12 @@ void Process_writeField(const Process* this, RichString* str, RowField field) {
          attr = CRT_colors[PROCESS_SHADOW];
          cwd = "main thread terminated";
       } else {
-         Process_shortenPath(this->procCwd, buffer, sizeof(buffer), cwdWidth);
-         cwd = buffer;
+         cwd = Process_shortenPath(this->procCwd, buffer, sizeof(buffer), cwdWidth, &heapCwd);
       }
       Row_printLeftAlignedField(str, attr, cwd, cwdWidth);
+      free(heapCwd);
       return;
    }
-
    case ELAPSED: {
       const uint64_t rt = host->realtimeMs;
       const uint64_t st = this->starttime_ctime * 1000;
@@ -1179,10 +1211,10 @@ void Process_writeField(const Process* this, RichString* str, RowField field) {
    case PROCESSOR: xSnprintf(buffer, n, "%3d ", Settings_cpuId(settings, this->processor)); break;
    case SCHEDULERPOLICY: {
       const char* schedPolStr = "N/A";
-#ifdef SCHEDULER_SUPPORT
-      if (this->scheduling_policy >= 0)
-         schedPolStr = Scheduling_formatPolicy(this->scheduling_policy);
-#endif
+      #ifdef SCHEDULER_SUPPORT
+         if (this->scheduling_policy >= 0)
+            schedPolStr = Scheduling_formatPolicy(this->scheduling_policy);
+      #endif
       xSnprintf(buffer, n, "%-5s ", schedPolStr);
       break;
    }
