@@ -9,6 +9,7 @@ in the source distribution for its full text.
 */
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "Machine.h"
 #include "Object.h"
@@ -83,6 +84,8 @@ typedef struct LinuxProcess_ {
    double io_rate_write_bps;
 
    char* cgroup;
+   char* cgroup_memberships;
+   size_t cgroup_memberships_len;
    char* cgroup_short;
    char* container_short;
    unsigned int oom;

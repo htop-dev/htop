@@ -1002,3 +1002,129 @@ char* CGroup_filterContainer(const char* cgroup) {
    s.buf[s.size] = '\0';
    return s.buf;
 }
+
+/* PCP joins /proc/PID/cgroup records with semicolons; path semicolons are not separators. */
+static bool CGroup_isMembershipRecord(const char* start) {
+   const char* end = String_strchrnul(start, ';');
+   const char* colon = memchr(start, ':', (size_t)(end - start));
+   if (!colon)
+      return false;
+
+   bool hierarchyId = colon > start;
+   for (const char* p = start; p < colon; p++) {
+      if (*p < '0' || *p > '9') {
+         hierarchyId = false;
+         break;
+      }
+   }
+
+   if (hierarchyId) {
+      const char* controllers = colon + 1;
+      colon = memchr(controllers, ':', (size_t)(end - controllers));
+      if (!colon)
+         return false;
+      for (const char* p = controllers; p < colon; p++) {
+         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+               (*p >= '0' && *p <= '9') || *p == '_' || *p == ',' || *p == '-'))
+            return false;
+      }
+   } else {
+      for (const char* p = start; p < colon; p++) {
+         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+               (*p >= '0' && *p <= '9') || *p == '_' || *p == ',' || *p == '-'))
+            return false;
+      }
+   }
+
+   return colon + 1 < end && colon[1] == '/';
+}
+
+static const char* CGroup_membershipPath(const char* start, const char* end) {
+   const char* colon = memchr(start, ':', (size_t)(end - start));
+   if (!colon)
+      return start;
+
+   bool hierarchyId = colon > start;
+   for (const char* p = start; p < colon; p++) {
+      if (*p < '0' || *p > '9') {
+         hierarchyId = false;
+         break;
+      }
+   }
+
+   if (hierarchyId) {
+      const char* controllers = colon + 1;
+      colon = memchr(controllers, ':', (size_t)(end - controllers));
+      if (!colon)
+         return start;
+   }
+
+   return colon + 1 < end && colon[1] == '/' ? colon + 1 : start;
+}
+
+static bool CGroup_filterMembershipList_internal(const char* memberships, StrBuf_state* s,
+   StrBuf_putc_t w, bool containersOnly) {
+   if (!memberships || !s || !w)
+      return false;
+
+   bool first = true;
+   while (*memberships) {
+      const char* end = memberships;
+      while (*end && !(*end == ';' && CGroup_isMembershipRecord(end + 1)))
+         end++;
+      const char* path = CGroup_membershipPath(memberships, end);
+
+      const size_t pathLen = (size_t)(end - path);
+      if (pathLen) {
+         char* pathCopy = xMalloc(pathLen + 1);
+         memcpy(pathCopy, path, pathLen);
+         pathCopy[pathLen] = '\0';
+
+         char* filtered = containersOnly ?
+            CGroup_filterContainer(pathCopy) : CGroup_filterName(pathCopy);
+         free(pathCopy);
+         if (!filtered)
+            return false;
+
+         if ((!first && !w(s, ';')) ||
+            !StrBuf_putsn(s, w, filtered, strlen(filtered))) {
+            free(filtered);
+            return false;
+         }
+
+         free(filtered);
+         first = false;
+      }
+
+      if (!*end)
+         break;
+      memberships = end + 1;
+   }
+
+   return true;
+}
+
+char* CGroup_filterMembershipList(const char* memberships, bool containersOnly) {
+   StrBuf_state s = {
+      .buf = NULL,
+      .size = 0,
+      .pos = 0,
+   };
+
+   if (!CGroup_filterMembershipList_internal(memberships, &s, StrBuf_putc_count, containersOnly))
+      return NULL;
+
+   if (!s.pos)
+      return xStrdup(containersOnly ? "/" : "");
+
+   s.buf = xCalloc(s.pos + 1, sizeof(char));
+   s.size = s.pos;
+   s.pos = 0;
+   if (!CGroup_filterMembershipList_internal(memberships, &s, StrBuf_putc_write, containersOnly)) {
+      free(s.buf);
+      return NULL;
+   }
+
+   s.buf[s.size] = '\0';
+   return s.buf;
+}

@@ -424,8 +424,14 @@ void PCPDynamicColumn_writeAtomValue(PCPDynamicColumn* column, RichString* str, 
             attr = CRT_colors[PROCESS_SHADOW];
          else if (strcmp(column->format, "device") == 0 && strncmp(value, "/dev/", 5) == 0)
             value += 5;
-         else if (strcmp(column->format, "cgroup") == 0 && (dupd2 = CGroup_filterName(value)))
-            value = dupd2;
+         else if (strcmp(column->format, "cgroup") == 0) {
+            if (column->instances)
+               dupd2 = CGroup_filterName(value);
+            else
+               dupd2 = CGroup_filterMembershipList(value, false);
+            if (dupd2)
+               value = dupd2;
+         }
          if (strcmp(column->format, "cgroup") == 0) {
             PCPDynamicColumn_appendWideString(str, attr, value, width, abswidth);
             if (dupd2)

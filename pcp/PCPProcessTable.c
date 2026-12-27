@@ -258,7 +258,7 @@ static void PCPProcessTable_readCGroups(PCPProcess* pp, int pid, int offset) {
    pp->cgroup = setString(PCP_PROC_CGROUPS, pid, offset, pp->cgroup);
 
    if (pp->cgroup) {
-      char* cgroup_short = CGroup_filterName(pp->cgroup);
+      char* cgroup_short = CGroup_filterMembershipList(pp->cgroup, false);
       if (cgroup_short) {
          Row_updateFieldWidth(CCGROUP, strlen(cgroup_short));
          free_and_xStrdup(&pp->cgroup_short, cgroup_short);
@@ -270,7 +270,7 @@ static void PCPProcessTable_readCGroups(PCPProcess* pp, int pid, int offset) {
          pp->cgroup_short = NULL;
       }
 
-      char* container_short = CGroup_filterName(pp->cgroup);
+      char* container_short = CGroup_filterMembershipList(pp->cgroup, true);
       if (container_short) {
          Row_updateFieldWidth(CONTAINER, strlen(container_short));
          free_and_xStrdup(&pp->container_short, container_short);

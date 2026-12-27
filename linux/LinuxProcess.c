@@ -127,6 +127,7 @@ void Process_delete(Object* cast) {
    Process_done((Process*)cast);
    free(this->container_short);
    free(this->cgroup_short);
+   free(this->cgroup_memberships);
    free(this->cgroup);
    free(this->secattr);
    free(this);
