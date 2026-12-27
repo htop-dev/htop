@@ -1814,10 +1814,12 @@ static bool LinuxProcessTable_recurseProcTree(LinuxProcessTable* this, openat_ar
          Process_updateCmdline(proc, statCommand, 0, strlen(statCommand));
       }
 
-      if (!mainTask) {
+      if (!mainTask && proc->nlwp != 1) {
          // As the list of tasks/threads is presented as a flat view in procfs
          // below each directories main entry, it makes no sense to
          // look for further directories that will not be there.
+         // For a single-threaded process, the task directory contains
+         // only the main thread, which we skip above.
          // Done last so that the threads can copy the process-shared data
          // that has just been gathered for the main task.
          LinuxProcessTable_recurseProcTree(this, procFd, lhost, "task", lp);
