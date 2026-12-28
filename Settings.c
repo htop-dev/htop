@@ -413,12 +413,18 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       didReadAny = true;
       size_t nOptions;
       char** option = String_split(line, '=', &nOptions);
-      free (line);
-      if (nOptions < 2) {
+      bool isScreen = String_startsWith(line, "screen:") && strchr(line, '=');
+      free(line);
+      if (isScreen) {
+         // String_split omits the empty value in "screen:Name=".
+         screen = Settings_newScreen(this, &(const ScreenDefaults) {
+            .name = option[0] + 7,
+            .columns = option[1] ? option[1] : "",
+         });
+      } else if (nOptions < 2) {
          String_freeArray(option);
          continue;
-      }
-      if (String_eq(option[0], "config_reader_min_version")) {
+      } else if (String_eq(option[0], "config_reader_min_version")) {
          this->config_version = atoi(option[1]);
          if (this->config_version > CONFIG_READER_MIN_VERSION) {
             // the version of the config file on disk is newer than what we can read
@@ -588,8 +594,6 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       } else if (String_eq(option[0], "topology_affinity")) {
          this->topologyAffinity = !!atoi(option[1]);
       #endif
-      } else if (String_startsWith(option[0], "screen:")) {
-         screen = Settings_newScreen(this, &(const ScreenDefaults) { .name = option[0] + 7, .columns = option[1] });
       } else if (String_eq(option[0], ".sort_key")) {
          if (screen) {
             int key = toFieldIndex(this->dynamicColumns, option[1]);
