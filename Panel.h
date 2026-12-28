@@ -141,6 +141,8 @@ void Panel_draw(Panel* this, bool force_redraw, bool focus, bool highlightSelect
 
 void Panel_splice(Panel* this, Vector* from);
 
+int Panel_headerHeight(const Panel* this);
+
 bool Panel_onKey(Panel* this, int key);
 
 HandlerResult Panel_selectByTyping(Panel* this, int ch);

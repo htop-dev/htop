@@ -267,8 +267,7 @@ void Panel_draw(Panel* this, bool force_redraw, bool focus, bool highlightSelect
       else
          RichString_setAttr(&this->header, header_attr);
    }
-   int headerLen = RichString_sizeVal(this->header);
-   if (headerLen > 0) {
+   if (Panel_headerHeight(this)) {
       attrset(header_attr);
       mvhline(y, x, ' ', this->w);
       RichString_printPinnedVal(&this->header, y, x, this->pinnedWidth, scrollH, this->w);
@@ -374,7 +373,7 @@ void Panel_draw(Panel* this, bool force_redraw, bool focus, bool highlightSelect
    this->needsRedraw = false;
 }
 
-static int Panel_headerHeight(const Panel* this) {
+int Panel_headerHeight(const Panel* this) {
    assert(this != NULL);
 
    return RichString_sizeVal(this->header) > 0 ? 1 : 0;
