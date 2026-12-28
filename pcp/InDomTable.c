@@ -74,6 +74,7 @@ static void InDomTable_goThroughEntries(InDomTable* this) {
       bool preExisting;
       Instance* inst = InDomTable_getInstance(this, instid, &preExisting);
       inst->offset = offset >= 0 ? offset : 0;
+      inst->nameLookupFailed = false;
 
       Row* row = (Row*) inst;
       if (!preExisting)

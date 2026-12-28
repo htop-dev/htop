@@ -8,6 +8,8 @@ Released under the GNU GPLv2+, see the COPYING file
 in the source distribution for its full text.
 */
 
+#include <stdbool.h>
+
 #include "Hashtable.h"
 #include "Object.h"
 #include "Platform.h"
@@ -22,6 +24,7 @@ typedef struct Instance_ {
 
    /* default result offset to use for searching metrics with instances */
    unsigned int offset;
+   bool nameLookupFailed;
 } Instance;
 
 #define InDom_getId(i_)          ((i_)->indom->id)
