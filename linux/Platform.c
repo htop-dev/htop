@@ -171,7 +171,7 @@ static enum CapMode Platform_capabilitiesMode = CAP_MODE_BASIC;
 #endif
 
 static Htop_Reaction Platform_actionSetIOPriority(State* st) {
-   if (Settings_isReadonly())
+   if (Settings_isReadonly() || !st->host->settings->ss->fields[0])
       return HTOP_OK;
 
    const LinuxProcess* p = (const LinuxProcess*) Panel_getSelected((Panel*)st->mainPanel);
@@ -205,7 +205,7 @@ static bool Platform_changeAutogroupPriority(MainPanel* panel, int delta) {
 }
 
 static Htop_Reaction Platform_actionHigherAutogroupPriority(State* st) {
-   if (Settings_isReadonly())
+   if (Settings_isReadonly() || !st->host->settings->ss->fields[0])
       return HTOP_OK;
 
    bool changed = Platform_changeAutogroupPriority(st->mainPanel, -1);
@@ -213,7 +213,7 @@ static Htop_Reaction Platform_actionHigherAutogroupPriority(State* st) {
 }
 
 static Htop_Reaction Platform_actionLowerAutogroupPriority(State* st) {
-   if (Settings_isReadonly())
+   if (Settings_isReadonly() || !st->host->settings->ss->fields[0])
       return HTOP_OK;
 
    bool changed = Platform_changeAutogroupPriority(st->mainPanel, 1);
