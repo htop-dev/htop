@@ -262,9 +262,16 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
    return -1;
 }
 
-// Keys from LAST_PROCESSFIELD upwards are dynamic columns (e.g. pcp-htop screens)
-static bool ScreenSettings_isValidSortKey(Hashtable* columns, int key) {
-   return key > 0 && toFieldName(columns, key, NULL) != NULL;
+static bool ScreenSettings_isValidSortKey(const ScreenSettings* ss, Hashtable* columns, int key) {
+   if (key < ROW_DYNAMIC_FIELDS)
+      return ss->dynamic ? key == PID : key > 0 && toFieldName(columns, key, NULL) != NULL;
+
+   const DynamicColumn* column = columns ? DynamicColumn_lookup(columns, key) : NULL;
+   if (!column)
+      return false;
+
+   // Process columns have no instance table.
+   return ss->dynamic ? ss->table && column->table == ss->table : !column->table;
 }
 
 static int ScreenSettings_defaultSortDirection(int key) {
@@ -273,6 +280,17 @@ static int ScreenSettings_defaultSortDirection(int key) {
       return -1;
 
    return Process_fields[key].defaultSortDesc ? -1 : 1;
+}
+
+static void ScreenSettings_validateSort(ScreenSettings* ss, Hashtable* columns) {
+   if (!ScreenSettings_isValidSortKey(ss, columns, ss->sortKey))
+      ss->sortKey = PID;
+   if (!ScreenSettings_isValidSortKey(ss, columns, ss->treeSortKey))
+      ss->treeSortKey = PID;
+   if (ss->direction != -1 && ss->direction != 1)
+      ss->direction = ScreenSettings_defaultSortDirection(ss->sortKey);
+   if (ss->treeDirection != -1 && ss->treeDirection != 1)
+      ss->treeDirection = ScreenSettings_defaultSortDirection(ss->treeSortKey);
 }
 
 static void ScreenSettings_readFields(ScreenSettings* ss, Hashtable* columns, const char* line) {
@@ -332,30 +350,27 @@ ScreenSettings* Settings_newScreen(Settings* this, const ScreenDefaults* default
 }
 
 ScreenSettings* Settings_newDynamicScreen(Settings* this, const char* tab, const DynamicScreen* screen, Table* table) {
-   ScreenSettings* ss = xMalloc(sizeof(ScreenSettings));
-   *ss = (ScreenSettings) {
-      .heading = xStrdup(tab),
-      .dynamic = xStrdup(screen->name),
-      .table = table,
-      .fields = xCalloc(LAST_PROCESSFIELD, sizeof(ProcessField)),
-      .direction = screen->direction,
-      .treeDirection = 1,
-      .sortKey = -1,
-   };
-   Settings_initScreenSettings(ss, this, screen->columnKeys);
+   ScreenSettings* ss = Settings_newScreen(this, &(const ScreenDefaults) {
+      .name = tab,
+      .columns = screen->columnKeys,
+   });
+   ss->dynamic = xStrdup(screen->name);
+   ss->table = table;
+   if (!ss->table)
+      Platform_addDynamicScreen(ss);
 
-   // Only the columns of this screen can sort its instances.
+   // A new screen can only request one of its initial columns.
    if (screen->sortKey) {
       int key = toFieldIndex(this->dynamicColumns, screen->sortKey);
       for (unsigned int i = 0; ss->fields[i]; i++) {
-         if (ss->fields[i] != key)
-            continue;
-         ss->sortKey = key;
-         if (ss->direction != 1 && ss->direction != -1)
-            ss->direction = ScreenSettings_defaultSortDirection(key);
-         break;
+         if (ss->fields[i] == key) {
+            ss->sortKey = key;
+            break;
+         }
       }
    }
+   ss->direction = screen->direction;
+   ScreenSettings_validateSort(ss, this->dynamicColumns);
    return ss;
 }
 
@@ -697,14 +712,7 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       ScreenSettings* ss = this->screens[i];
       if (!ss)
          continue;
-      if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->sortKey))
-         ss->sortKey = PID;
-      if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->treeSortKey))
-         ss->treeSortKey = PID;
-      if (ss->direction != -1 && ss->direction != 1)
-         ss->direction = ScreenSettings_defaultSortDirection(ss->sortKey);
-      if (ss->treeDirection != -1 && ss->treeDirection != 1)
-         ss->treeDirection = ScreenSettings_defaultSortDirection(ss->treeSortKey);
+      ScreenSettings_validateSort(ss, this->dynamicColumns);
       if (ss->stableTreeView < 0 || ss->stableTreeView > 2)
          ss->stableTreeView = 0;
    }
@@ -914,7 +922,7 @@ int Settings_write(const Settings* this, bool onCrash) {
       writeFields(of, fp, ss->fields, this->dynamicColumns, true, separator);
       if (ss->dynamic) {
          printSettingString(".dynamic", ss->dynamic);
-         // Instance tables can only be sorted by their dynamic columns
+         // The PID fallback is implicit for instance tables.
          if (ss->sortKey >= ROW_DYNAMIC_FIELDS)
             Settings_writeSortKey(of, fp, ".sort_key", this->dynamicColumns, ss->sortKey, separator);
          if (ss->treeSortKey >= ROW_DYNAMIC_FIELDS)
@@ -1201,6 +1209,9 @@ void ScreenSettings_invertSortOrder(ScreenSettings* this) {
 }
 
 void ScreenSettings_setSortKey(ScreenSettings* this, ProcessField sortKey) {
+   if (!ScreenSettings_isValidSortKey(this, Platform_dynamicColumns(), sortKey))
+      return;
+
    if (this->treeViewAlwaysByPID || !this->treeView) {
       this->sortKey = sortKey;
       this->direction = ScreenSettings_defaultSortDirection(sortKey);

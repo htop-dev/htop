@@ -23,8 +23,9 @@ in the source distribution for its full text.
 #include "Platform.h"
 #include "PCPDynamicColumn.h"
 #include "PCPDynamicScreen.h"
-#include "Row.h"
 #include "RichString.h"
+#include "Row.h"
+#include "RowField.h"
 #include "XUtils.h"
 
 #include "pcp/InDomTable.h"
@@ -91,8 +92,9 @@ static int Instance_compareByKey(const Row* v1, const Row* v2, int key) {
    const Instance* i1 = (const Instance*)v1;
    const Instance* i2 = (const Instance*)v2;
 
-   if (key < 0)
-      return 0;
+   // The PID fallback on this table is the instance ID.
+   if (key < ROW_DYNAMIC_FIELDS)
+      return SPACESHIP_NUMBER(Instance_getId(i1), Instance_getId(i2));
 
    Hashtable* dc = Platform_dynamicColumns();
    const PCPDynamicColumn* column = Hashtable_get(dc, key);
