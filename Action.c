@@ -681,6 +681,9 @@ static Htop_Reaction actionStrace(State* st) {
 }
 
 static Htop_Reaction actionTag(State* st) {
+   if (!st->host->settings->ss->fields[0])
+      return HTOP_OK;
+
    Row* r = (Row*) Panel_getSelected((Panel*)st->mainPanel);
    if (!r)
       return HTOP_OK;
@@ -918,6 +921,9 @@ static Htop_Reaction actionUntagAll(State* st) {
 }
 
 static Htop_Reaction actionTagAllChildren(State* st) {
+   if (!st->host->settings->ss->fields[0])
+      return HTOP_OK;
+
    Row* row = (Row*) Panel_getSelected((Panel*)st->mainPanel);
    if (!row)
       return HTOP_OK;
