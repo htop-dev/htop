@@ -24,6 +24,7 @@ typedef struct PCPDynamicColumn_ {
    char* metricName;
    char* format;
    size_t id;  /* identifier for metric array lookups */
+   ht_key_t field;  /* registered field key for a screen column */
    int width;  /* optional width from configuration file */
    bool defaultEnabled;  /* default enabled in dynamic screen */
    bool percent;

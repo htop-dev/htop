@@ -24,10 +24,12 @@ in the source distribution for its full text.
 #include "CRT.h"
 #include "DynamicColumn.h"
 #include "DynamicScreen.h"
+#include "Hashtable.h"
 #include "Macros.h"
 #include "Meter.h"
 #include "Platform.h"
 #include "Process.h"
+#include "RowField.h"
 #include "Table.h"
 #include "XUtils.h"
 
@@ -291,6 +293,31 @@ static void ScreenSettings_readFields(ScreenSettings* ss, Hashtable* columns, co
    String_freeArray(ids);
 }
 
+static void ScreenSettings_validateFields(ScreenSettings* ss, const Settings* settings) {
+   if (!ss->table) {
+      // An unavailable dynamic screen also uses the process table.
+      if (!ss->fields[0])
+         ScreenSettings_readFields(ss, settings->dynamicColumns, "PID Command");
+      return;
+   }
+
+   // A previous run without this instance table may have saved process fields.
+   size_t count = 0;
+   for (const RowField* field = ss->fields; *field; field++) {
+      const DynamicColumn* column = DynamicColumn_lookup(settings->dynamicColumns, *field);
+      if (column && column->table == ss->table)
+         ss->fields[count++] = *field;
+   }
+   ss->fields[count] = NULL_FIELD;
+   ss->flags = 0;
+
+   ht_key_t key;
+   if (!count && DynamicScreen_search(settings->dynamicScreens, ss->dynamic, &key)) {
+      const DynamicScreen* screen = Hashtable_get(settings->dynamicScreens, key);
+      ScreenSettings_readFields(ss, settings->dynamicColumns, screen->columnKeys);
+   }
+}
+
 static ScreenSettings* Settings_initScreenSettings(ScreenSettings* ss, Settings* this, const char* columns) {
    ScreenSettings_readFields(ss, this->dynamicColumns, columns);
    this->screens[this->nScreens] = ss;
@@ -431,6 +458,10 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
             fprintf(stderr, "WARNING: %s specifies configuration format\n", fileName);
             fprintf(stderr, "         version v%d, but this %s binary only supports up to version v%d.\n", this->config_version, PACKAGE, CONFIG_READER_MIN_VERSION);
             fprintf(stderr, "         The configuration file will be downgraded to v%d when %s exits.\n", CONFIG_READER_MIN_VERSION, PACKAGE);
+            // Discard any screens parsed before the version check.
+            while (this->nScreens)
+               ScreenSettings_delete(this->screens[--this->nScreens]);
+            this->screens[0] = NULL;
             String_freeArray(option);
             fclose(fp);
             return false;
@@ -625,6 +656,7 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       } else if (String_eq(option[0], ".dynamic")) {
          if (screen) {
             free_and_xStrdup(&screen->dynamic, option[1]);
+            screen->table = NULL;
             Platform_addDynamicScreen(screen);
          }
       }
@@ -682,6 +714,7 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       ScreenSettings* ss = this->screens[i];
       if (!ss)
          continue;
+      ScreenSettings_validateFields(ss, this);
       if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->sortKey))
          ss->sortKey = PID;
       if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->treeSortKey))

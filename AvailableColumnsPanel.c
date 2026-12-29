@@ -24,6 +24,7 @@ in the source distribution for its full text.
 #include "Process.h"
 #include "ProvideCurses.h"
 #include "RowField.h"
+#include "Settings.h"
 #include "XUtils.h"
 
 
@@ -136,7 +137,7 @@ AvailableColumnsPanel* AvailableColumnsPanel_new(Panel* columns, Hashtable* dyna
    Panel_setHeader(super, "Available Columns");
 
    this->columns = columns;
-   AvailableColumnsPanel_fill(this, NULL, dynamicColumns);
+   AvailableColumnsPanel_fill(this, ((ColumnsPanel*) columns)->ss->dynamic, dynamicColumns);
 
    return this;
 }
