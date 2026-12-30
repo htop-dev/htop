@@ -238,29 +238,41 @@ static void LinuxMachine_fetchCPUCoreTypesFromCapacity(LinuxMachine* this) {
       CPU, 1024 for the fastest. The CPUs with the lowest capacity are the
       little cores of a big.LITTLE (or DynamIQ) system. */
    const unsigned int existingCPUs = this->super.existingCPUs;
+   unsigned long* capacities = xCalloc(existingCPUs, sizeof(unsigned long));
    unsigned long minCapacity = ULONG_MAX;
    unsigned long maxCapacity = 0;
 
    for (unsigned int cpu = 0; cpu < existingCPUs; cpu++) {
       unsigned long capacity;
-      if (!LinuxMachine_readCPUCapacity(cpu, &capacity))
-         continue;
+      if (!LinuxMachine_readCPUCapacity(cpu, &capacity)) {
+         /* Offline CPUs may lack cpu_capacity. Keep the previous types unless
+            the missing capacity is just a gap in the CPU ID range. */
+         char path[64];
+         xSnprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%u", cpu);
+         if (this->cpuData[cpu + 1].online || access(path, F_OK) == 0 || errno != ENOENT) {
+            free(capacities);
+            return;
+         }
 
+         capacities[cpu] = ULONG_MAX;
+         continue;
+      }
+
+      capacities[cpu] = capacity;
       minCapacity = MINIMUM(minCapacity, capacity);
       maxCapacity = MAXIMUM(maxCapacity, capacity);
    }
 
-   /* No capacity found, or all CPUs are alike */
-   if (minCapacity >= maxCapacity)
-      return;
+   if (minCapacity < maxCapacity) {
+      for (unsigned int cpu = 0; cpu < existingCPUs; cpu++) {
+         if (capacities[cpu] == ULONG_MAX)
+            continue;
 
-   for (unsigned int cpu = 0; cpu < existingCPUs; cpu++) {
-      unsigned long capacity;
-      if (!LinuxMachine_readCPUCapacity(cpu, &capacity))
-         continue;
-
-      this->cpuData[cpu + 1].coreType = capacity == minCapacity ? CPU_CORE_TYPE_EFFICIENCY : CPU_CORE_TYPE_PERFORMANCE;
+         this->cpuData[cpu + 1].coreType = capacities[cpu] == minCapacity ? CPU_CORE_TYPE_EFFICIENCY : CPU_CORE_TYPE_PERFORMANCE;
+      }
    }
+
+   free(capacities);
 }
 
 static void LinuxMachine_fetchCPUCoreTypes(LinuxMachine* this) {
