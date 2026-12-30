@@ -65,7 +65,7 @@ static void TextMeterMode_draw(Meter* this, int x, int y, int w) {
 
    const char* caption = Meter_getCaption(this);
    if (w > 0) {
-      attrset(CRT_colors[METER_TEXT]);
+      attrset(CRT_colors[this->captionColor]);
       mvaddnstr(y, x, caption, w);
    }
    attrset(CRT_colors[RESET_COLOR]);
@@ -95,7 +95,7 @@ static void BarMeterMode_draw(Meter* this, int x, int y, int w) {
    int captionLen = 3;
    const char* caption = Meter_getCaption(this);
    if (w >= captionLen) {
-      attrset(CRT_colors[METER_TEXT]);
+      attrset(CRT_colors[this->captionColor]);
       mvaddnstr(y, x, caption, captionLen);
    }
    w -= captionLen;
@@ -226,7 +226,7 @@ static void GraphMeterMode_draw(Meter* this, int x, int y, int w) {
    const int captionLen = 3;
    const char* caption = Meter_getCaption(this);
    if (w >= captionLen) {
-      attrset(CRT_colors[METER_TEXT]);
+      attrset(CRT_colors[this->captionColor]);
       mvaddnstr(y, x, caption, captionLen);
    }
    w -= captionLen;
@@ -367,7 +367,11 @@ static void LEDMeterMode_draw(Meter* this, int x, int y, int w) {
 
    const char* caption = Meter_getCaption(this);
    if (w > 0) {
+      /* The caption is drawn in the LED color unless the meter asked for another one */
+      if (this->captionColor != METER_TEXT)
+         attrset(CRT_colors[this->captionColor]);
       mvaddnstr(yText, x, caption, w);
+      attrset(CRT_colors[LED_COLOR]);
    }
 
    int captionWidth = w > 0 ? (int)strnlen(caption, w) : 0;
@@ -460,6 +464,7 @@ Meter* Meter_new(const Machine* host, unsigned int param, const MeterClass* type
    this->values = type->maxItems ? xCalloc(type->maxItems, sizeof(double)) : NULL;
    this->total = type->total;
    this->caption = xStrdup(type->caption);
+   this->captionColor = METER_TEXT;
    if (Meter_initFn(this)) {
       Meter_init(this);
    }

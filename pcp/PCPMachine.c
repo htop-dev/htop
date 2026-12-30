@@ -436,3 +436,9 @@ int Machine_getCPUThreadIndex(const Machine* host, unsigned int id) {
    (void) host; (void) id;
    return 0;
 }
+
+CPUCoreType Machine_getCPUCoreType(const Machine* host, unsigned int id) {
+   assert(id < host->existingCPUs);
+   (void) host; (void) id;
+   return CPU_CORE_TYPE_UNKNOWN;
+}
