@@ -378,7 +378,12 @@ void Machine_scan(Machine* super) {
 
    double sample = host->timestamp;
    host->timestamp = pmtimespecToReal(&timestamp);
-   host->period = (host->timestamp - sample) * 100;
+   /* The processes are not scanned while the list is paused, so add up the time until then */
+   if (super->processesScanned) {
+      host->period = 0.0;
+      super->processesScanned = false;
+   }
+   host->period += (host->timestamp - sample) * 100;
 
    PCPMachine_scan(host);
 }
