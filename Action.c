@@ -907,8 +907,10 @@ static Htop_Reaction actionHelp(State* st) {
 }
 
 static Htop_Reaction actionUntagAll(State* st) {
-   for (int i = 0; i < Panel_size((Panel*)st->mainPanel); i++) {
-      Row* row = (Row*) Panel_get((Panel*)st->mainPanel, i);
+   // The panel lacks rows that are filtered out or in a collapsed branch
+   const Vector* rows = st->host->activeTable->rows;
+   for (int i = 0; i < Vector_size(rows); i++) {
+      Row* row = (Row*) Vector_get(rows, i);
       row->tag = false;
    }
    return HTOP_REFRESH;
