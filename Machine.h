@@ -77,6 +77,7 @@ typedef struct Machine_ {
    Table **tables;
    Table *activeTable;
    Table *processTable;
+   bool processesScanned;       /* whether the processes were scanned since the last Machine_scan */
 } Machine;
 
 

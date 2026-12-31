@@ -642,7 +642,7 @@ static void LinuxMachine_scanZfsArcstats(LinuxMachine* this) {
 }
 
 static void LinuxMachine_scanCPUTime(LinuxMachine* this) {
-   const Machine* super = &this->super;
+   Machine* super = &this->super;
 
    LinuxMachine_updateCPUcount(this);
 
@@ -740,7 +740,12 @@ static void LinuxMachine_scanCPUTime(LinuxMachine* this) {
       }
    }
 
-   this->period = (double)this->cpuData[0].totalPeriod / super->activeCPUs;
+   /* The processes are not scanned while the list is paused, so add up the time until then */
+   if (super->processesScanned) {
+      this->period = 0.0;
+      super->processesScanned = false;
+   }
+   this->period += (double)this->cpuData[0].totalPeriod / super->activeCPUs;
 
    if (!ferror(file) && !feof(file)) {
       char buffer[PROC_LINE_LENGTH + 1];

@@ -98,6 +98,8 @@ void Machine_setTablesPanel(Machine* this, Panel* panel) {
 }
 
 void Machine_scanTables(Machine* this) {
+   this->processesScanned = true;
+
    // set scan timestamp
    static bool firstScanDone = false;
 
