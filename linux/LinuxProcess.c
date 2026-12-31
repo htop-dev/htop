@@ -373,6 +373,10 @@ static int LinuxProcess_compareByKey(const Process* v1, const Process* v2, Proce
    const LinuxProcess* p2 = (const LinuxProcess*)v2;
 
    switch (key) {
+   case CMINFLT:
+      return SPACESHIP_NUMBER(p1->cminflt, p2->cminflt);
+   case CMAJFLT:
+      return SPACESHIP_NUMBER(p1->cmajflt, p2->cmajflt);
    case M_DRS:
       return SPACESHIP_NUMBER(p1->m_drs, p2->m_drs);
    case M_LRS:
