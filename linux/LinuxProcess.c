@@ -404,19 +404,19 @@ static int LinuxProcess_compareByKey(const Process* v1, const Process* v2, Proce
    case CSTIME:
       return SPACESHIP_NUMBER(p1->cstime, p2->cstime);
    case RCHAR:
-      return SPACESHIP_NUMBER(p1->io_rchar, p2->io_rchar);
+      return SPACESHIP_NUMBER_NA(p1->io_rchar, p2->io_rchar, ULLONG_MAX);
    case WCHAR:
-      return SPACESHIP_NUMBER(p1->io_wchar, p2->io_wchar);
+      return SPACESHIP_NUMBER_NA(p1->io_wchar, p2->io_wchar, ULLONG_MAX);
    case SYSCR:
-      return SPACESHIP_NUMBER(p1->io_syscr, p2->io_syscr);
+      return SPACESHIP_NUMBER_NA(p1->io_syscr, p2->io_syscr, ULLONG_MAX);
    case SYSCW:
-      return SPACESHIP_NUMBER(p1->io_syscw, p2->io_syscw);
+      return SPACESHIP_NUMBER_NA(p1->io_syscw, p2->io_syscw, ULLONG_MAX);
    case RBYTES:
-      return SPACESHIP_NUMBER(p1->io_read_bytes, p2->io_read_bytes);
+      return SPACESHIP_NUMBER_NA(p1->io_read_bytes, p2->io_read_bytes, ULLONG_MAX);
    case WBYTES:
-      return SPACESHIP_NUMBER(p1->io_write_bytes, p2->io_write_bytes);
+      return SPACESHIP_NUMBER_NA(p1->io_write_bytes, p2->io_write_bytes, ULLONG_MAX);
    case CNCLWB:
-      return SPACESHIP_NUMBER(p1->io_cancelled_write_bytes, p2->io_cancelled_write_bytes);
+      return SPACESHIP_NUMBER_NA(p1->io_cancelled_write_bytes, p2->io_cancelled_write_bytes, ULLONG_MAX);
    case IO_READ_RATE:
       return compareRealNumbers(p1->io_rate_read_bps, p2->io_rate_read_bps);
    case IO_WRITE_RATE:
@@ -430,7 +430,7 @@ static int LinuxProcess_compareByKey(const Process* v1, const Process* v2, Proce
    case CONTAINER:
       return SPACESHIP_NULLSTR(p1->container_short, p2->container_short);
    case OOM:
-      return SPACESHIP_NUMBER(p1->oom, p2->oom);
+      return SPACESHIP_NUMBER_NA(p1->oom, p2->oom, UINT_MAX);
    #ifdef HAVE_DELAYACCT
    case PERCENT_CPU_DELAY:
       return compareRealNumbers(p1->cpu_delay_percent, p2->cpu_delay_percent);
