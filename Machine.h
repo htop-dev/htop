@@ -100,6 +100,8 @@ void Machine_populateTablesFromSettings(Machine* this, Settings* settings, Table
 
 void Machine_setTablesPanel(Machine* this, Panel* panel);
 
+void Machine_setActiveTable(Machine* this, Table* table);
+
 void Machine_scan(Machine* this);
 
 void Machine_scanTables(Machine* this);

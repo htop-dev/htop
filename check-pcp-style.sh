@@ -199,7 +199,7 @@ for pcp_file in "${PCP_METERS}"/*; do
 done
 
 for pcp_file in "${PCP_SCREENS}"/*; do
-   if ! check_file "$pcp_file" "heading caption default? *.heading *.metric *.default? *.caption? *.format? *.instances? *.width?"; then
+   if ! check_file "$pcp_file" "heading caption default? sortKey? sortDirection? *.heading *.metric *.default? *.caption? *.format? *.instances? *.width?"; then
       echo "Error processing file: $pcp_file" >&2
       error_occurred=1
    fi

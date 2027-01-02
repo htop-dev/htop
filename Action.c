@@ -26,6 +26,7 @@ in the source distribution for its full text.
 #include "IncSet.h"
 #include "InfoScreen.h"
 #include "ListItem.h"
+#include "Machine.h"
 #include "Macros.h"
 #include "MainPanel.h"
 #include "MemoryMeter.h"
@@ -371,7 +372,7 @@ static inline bool setActiveScreen(Settings* settings, State* st, unsigned int s
    settings->ss = settings->screens[ssIdx];
    if (!settings->ss->table)
       settings->ss->table = host->processTable;
-   host->activeTable = settings->ss->table;
+   Machine_setActiveTable(host, settings->ss->table);
 
    // Transfer following state to new table if it doesn't already have one
    if (following != -1 && host->activeTable->following == -1)

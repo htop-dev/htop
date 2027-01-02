@@ -97,6 +97,15 @@ void Machine_setTablesPanel(Machine* this, Panel* panel) {
    }
 }
 
+void Machine_setActiveTable(Machine* this, Table* table) {
+   // A screen added after startup may be the first to use this table.
+   if (!table->panel) {
+      Machine_addTable(this, table);
+      Table_setPanel(table, this->activeTable->panel);
+   }
+   this->activeTable = table;
+}
+
 void Machine_scanTables(Machine* this) {
    // set scan timestamp
    static bool firstScanDone = false;

@@ -23,8 +23,9 @@ in the source distribution for its full text.
 #include "Platform.h"
 #include "PCPDynamicColumn.h"
 #include "PCPDynamicScreen.h"
-#include "Row.h"
 #include "RichString.h"
+#include "Row.h"
+#include "RowField.h"
 #include "XUtils.h"
 
 #include "pcp/InDomTable.h"
@@ -81,56 +82,77 @@ static void Instance_writeField(const Row* super, RichString* str, RowField fiel
 static const char* Instance_externalName(Row* super) {
    Instance* this = (Instance*) super;
 
-   if (!this->name)
-      /* ignore any failure here - its safe and we try again next time */
-      (void)pmNameInDom(InDom_getId(this), Instance_getId(this), &this->name);
+   if (!this->name && !this->nameLookupFailed) {
+      // Keep the sort key stable until the next scan even if lookup fails.
+      char* name = NULL;
+      if (pmNameInDom(InDom_getId(this), Instance_getId(this), &name) >= 0)
+         this->name = name;
+      this->nameLookupFailed = !this->name;
+   }
    return this->name;
+}
+
+static const char* Instance_sortName(const Instance* this) {
+   if (this->name || this->nameLookupFailed)
+      return this->name;
+
+   // Resolve the name once through the table's mutable row and reuse its cache.
+   Row* row = Hashtable_get(this->indom->super.table, Instance_getId(this));
+   return row ? Instance_externalName(row) : NULL;
 }
 
 static int Instance_compareByKey(const Row* v1, const Row* v2, int key) {
    const Instance* i1 = (const Instance*)v1;
    const Instance* i2 = (const Instance*)v2;
 
-   if (key < 0)
-      return 0;
+   // The PID fallback on this table is the instance ID.
+   if (key < ROW_DYNAMIC_FIELDS)
+      return SPACESHIP_NUMBER(Instance_getId(i1), Instance_getId(i2));
 
    Hashtable* dc = Platform_dynamicColumns();
    const PCPDynamicColumn* column = Hashtable_get(dc, key);
    if (!column)
-      return -1;
+      return 0;
+
+   if (column->instances) {
+      const char* name1 = Instance_sortName(i1);
+      const char* name2 = Instance_sortName(i2);
+      return SPACESHIP_NULLSTR(name1, name2);
+   }
 
    Metric metric = Metric_fromId(column->id);
    unsigned int type = Metric_type(metric);
 
    pmAtomValue atom1 = {0}, atom2 = {0};
-   if (!Metric_instance(metric, Instance_getId(i1), i1->offset, &atom1, type) ||
-       !Metric_instance(metric, Instance_getId(i2), i2->offset, &atom2, type)) {
+   bool have1 = Metric_instance(metric, Instance_getId(i1), i1->offset, &atom1, type) != NULL;
+   bool have2 = Metric_instance(metric, Instance_getId(i2), i2->offset, &atom2, type) != NULL;
+   if (!have1 || !have2) {
       if (type == PM_TYPE_STRING) {
          free(atom1.cp);
          free(atom2.cp);
       }
-      return -1;
+      return SPACESHIP_NUMBER(have1, have2);
    }
 
    switch (type) {
       case PM_TYPE_STRING: {
-         int cmp = SPACESHIP_NULLSTR(atom2.cp, atom1.cp);
+         int cmp = SPACESHIP_NULLSTR(atom1.cp, atom2.cp);
          free(atom2.cp);
          free(atom1.cp);
          return cmp;
       }
       case PM_TYPE_32:
-         return SPACESHIP_NUMBER(atom2.l, atom1.l);
+         return SPACESHIP_NUMBER(atom1.l, atom2.l);
       case PM_TYPE_U32:
-         return SPACESHIP_NUMBER(atom2.ul, atom1.ul);
+         return SPACESHIP_NUMBER(atom1.ul, atom2.ul);
       case PM_TYPE_64:
-         return SPACESHIP_NUMBER(atom2.ll, atom1.ll);
+         return SPACESHIP_NUMBER(atom1.ll, atom2.ll);
       case PM_TYPE_U64:
-         return SPACESHIP_NUMBER(atom2.ull, atom1.ull);
+         return SPACESHIP_NUMBER(atom1.ull, atom2.ull);
       case PM_TYPE_FLOAT:
-         return SPACESHIP_NUMBER(atom2.f, atom1.f);
+         return compareRealNumbers(atom1.f, atom2.f);
       case PM_TYPE_DOUBLE:
-         return SPACESHIP_NUMBER(atom2.d, atom1.d);
+         return compareRealNumbers(atom1.d, atom2.d);
       default:
          break;
    }
