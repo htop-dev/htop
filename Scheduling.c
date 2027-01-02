@@ -121,10 +121,48 @@ static bool Scheduling_setPolicy(Process* p, Arg arg) {
    return r != -1;
 }
 
+static bool Scheduling_setRTPriority(Process* p, int delta) {
+   Scheduling_readProcessPolicy(p);
+   int policy = p->scheduling_policy;
+
+   #ifdef SCHED_RESET_ON_FORK
+      policy = policy & ~SCHED_RESET_ON_FORK;
+   #endif
+
+   if (policy < 0 || (size_t)policy >= ARRAYSIZE(policies) || policies[policy].name == NULL)
+      return false;
+
+   if (!policies[policy].prioritySupport)
+      return false;
+
+   struct sched_param old_param;
+   int r_get = sched_getparam(Process_getPid(p), &old_param);
+
+   if (r_get == -1)
+      return false;
+
+   int priority = delta + old_param.sched_priority;
+
+   const struct sched_param param = { .sched_priority = priority };
+
+   int r_set = sched_setparam(Process_getPid(p), &param);
+
+   if (r_set != -1)
+      p->priority = p->priority - delta;
+
+   return r_set != -1;
+}
+
 bool Scheduling_rowSetPolicy(Row* row, Arg arg) {
    Process* p = (Process*) row;
    assert(Object_isA((const Object*) p, (const ObjectClass*) &Process_class));
    return Scheduling_setPolicy(p, arg);
+}
+
+bool Scheduling_rowChangeRTPriority(Row* row, Arg arg) {
+   Process* this = (Process*) row;
+   assert(Object_isA((const Object*) this, (const ObjectClass*) &Process_class));
+   return Scheduling_setRTPriority(this, arg.i);
 }
 
 const char* Scheduling_formatPolicy(int policy) {
