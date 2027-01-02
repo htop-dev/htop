@@ -252,6 +252,7 @@ void ScreenManager_run(ScreenManager* this, Panel** lastFocus, int* lastKey, con
 
    int ch = ERR;
    int closeTimeout = 0;
+   bool prevInputError = false;
 
    bool timedOut = true;
    bool redraw = true;
@@ -278,8 +279,10 @@ void ScreenManager_run(ScreenManager* this, Panel** lastFocus, int* lastKey, con
          }
       }
 
-      int prevCh = ch;
+      bool wasPrevInputError = prevInputError;
       ch = Panel_getCh(panelFocus);
+      bool inputError = (ch == ERR);
+      prevInputError = inputError;
 
       HandlerResult result = IGNORED;
 #ifdef HAVE_GETMOUSE
@@ -360,7 +363,7 @@ void ScreenManager_run(ScreenManager* this, Panel** lastFocus, int* lastKey, con
       if (ch == ERR) {
          if (sortTimeout > 0)
             sortTimeout--;
-         if (prevCh == ch && !timedOut) {
+         if (wasPrevInputError && inputError && !timedOut) {
             closeTimeout++;
             if (closeTimeout == 100) {
                break;
