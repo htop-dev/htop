@@ -941,6 +941,19 @@ static bool LinuxProcessTable_readSmapsFile(LinuxProcess* process, openat_arg_t 
    return true;
 }
 
+static void LinuxProcessTable_markCGroupRawIncomplete(char* output, size_t outputSize) {
+   static const char marker[] = "...[truncated]";
+   const size_t markerLen = strlen(marker);
+
+   if (!output || outputSize <= markerLen)
+      return;
+
+   const size_t outputLen = strlen(output);
+   const size_t markerStart = outputLen + markerLen < outputSize ?
+      outputLen : outputSize - markerLen - 1;
+   memcpy(output + markerStart, marker, markerLen + 1);
+}
+
 /*
  * Read /proc/<pid>/cgroup (thread-specific data)
  */
@@ -951,6 +964,9 @@ static void LinuxProcessTable_readCGroupFile(LinuxProcess* process, openat_arg_t
          free(process->cgroup);
          process->cgroup = NULL;
       }
+      free(process->cgroup_memberships);
+      process->cgroup_memberships = NULL;
+      process->cgroup_memberships_len = 0;
       if (process->cgroup_short) {
          free(process->cgroup_short);
          process->cgroup_short = NULL;
@@ -962,14 +978,34 @@ static void LinuxProcessTable_readCGroupFile(LinuxProcess* process, openat_arg_t
       return;
    }
    char output[PROC_LINE_LENGTH + 1];
+   char memberships[PROC_LINE_LENGTH + 1];
    output[0] = '\0';
+   memberships[0] = '\0';
    char* at = output;
+   char* membershipAt = memberships;
    size_t left = PROC_LINE_LENGTH;
+   size_t membershipLeft = PROC_LINE_LENGTH;
+   bool membershipsValid = true;
    while (!feof(file) && left > 0) {
       char buffer[PROC_LINE_LENGTH + 1];
-      const char* ok = fgets(buffer, PROC_LINE_LENGTH, file);
-      if (!ok)
+      const char* ok = fgets(buffer, sizeof(buffer), file);
+      if (!ok) {
+         if (ferror(file)) {
+            membershipsValid = false;
+            LinuxProcessTable_markCGroupRawIncomplete(output, sizeof(output));
+         }
          break;
+      }
+
+      bool lineIncomplete = false;
+      if (!strchr(buffer, '\n') && !feof(file)) {
+         const int extra = fgetc(file);
+         if (extra != '\n' && (extra != EOF || !feof(file))) {
+            lineIncomplete = true;
+         }
+      }
+      if (ferror(file))
+         lineIncomplete = true;
 
       const char* group = buffer;
       for (size_t i = 0; i < 2; i++) {
@@ -984,6 +1020,11 @@ static void LinuxProcessTable_readCGroupFile(LinuxProcess* process, openat_arg_t
       *eol_w = '\0';
 
       if (at != output) {
+         if (left <= 1) {
+            membershipsValid = false;
+            LinuxProcessTable_markCGroupRawIncomplete(output, sizeof(output));
+            break;
+         }
          *at = ';';
          at++;
          left--;
@@ -992,18 +1033,55 @@ static void LinuxProcessTable_readCGroupFile(LinuxProcess* process, openat_arg_t
       int wrote = snprintf(at, left, "%s", group);
       if (wrote < 0 || (size_t)wrote >= left) {
          // Output was truncated, we are done
+         membershipsValid = false;
+         LinuxProcessTable_markCGroupRawIncomplete(output, sizeof(output));
          break;
       }
 
       at += (size_t)wrote;
       left -= (size_t)wrote;
+
+      if (lineIncomplete) {
+         membershipsValid = false;
+         LinuxProcessTable_markCGroupRawIncomplete(output, sizeof(output));
+         break;
+      }
+
+      if (membershipsValid) {
+         if (membershipLeft == 0) {
+            membershipsValid = false;
+         } else {
+            wrote = snprintf(membershipAt, membershipLeft, "%s", group);
+            if (wrote < 0 || (size_t)wrote >= membershipLeft) {
+               membershipsValid = false;
+            } else {
+               membershipAt += (size_t)wrote + 1;
+               membershipLeft -= (size_t)wrote + 1;
+            }
+         }
+      }
    }
    fclose(file);
 
-   bool changed = !process->cgroup || !String_eq(process->cgroup, output);
+   const size_t membershipsLen = (size_t)(membershipAt - memberships);
+   bool changed = !membershipsValid || !process->cgroup_memberships ||
+      process->cgroup_memberships_len != membershipsLen ||
+      memcmp(process->cgroup_memberships, memberships, membershipsLen) != 0;
 
    Row_updateFieldWidth(CGROUP, strlen(output));
    free_and_xStrdup(&process->cgroup, output);
+   if (membershipsValid) {
+      char* membershipsCopy = xMalloc(membershipsLen + 1);
+      memcpy(membershipsCopy, memberships, membershipsLen);
+      membershipsCopy[membershipsLen] = '\0';
+      free(process->cgroup_memberships);
+      process->cgroup_memberships = membershipsCopy;
+      process->cgroup_memberships_len = membershipsLen;
+   } else {
+      free(process->cgroup_memberships);
+      process->cgroup_memberships = NULL;
+      process->cgroup_memberships_len = 0;
+   }
 
    if (!changed) {
       if (process->cgroup_short) {
@@ -1020,11 +1098,76 @@ static void LinuxProcessTable_readCGroupFile(LinuxProcess* process, openat_arg_t
       return;
    }
 
-   char* cgroup_short = CGroup_filterName(process->cgroup);
-   if (cgroup_short) {
-      Row_updateFieldWidth(CCGROUP, strlen(cgroup_short));
-      free_and_xStrdup(&process->cgroup_short, cgroup_short);
-      free(cgroup_short);
+   char outputShort[PROC_LINE_LENGTH + 1];
+   char outputContainer[PROC_LINE_LENGTH + 1];
+   outputShort[0] = '\0';
+   outputContainer[0] = '\0';
+   char* shortAt = outputShort;
+   char* containerAt = outputContainer;
+   size_t shortLeft = PROC_LINE_LENGTH;
+   size_t containerLeft = PROC_LINE_LENGTH;
+   bool shortValid = membershipsValid;
+   bool containerValid = membershipsValid;
+   bool firstMembership = true;
+
+   for (const char* group = memberships; group < membershipAt; group += strlen(group) + 1) {
+      if (!firstMembership && shortValid) {
+         if (shortLeft <= 1) {
+            shortValid = false;
+         } else {
+            *shortAt++ = ';';
+            *shortAt = '\0';
+            shortLeft--;
+         }
+      }
+      if (!firstMembership && containerValid) {
+         if (containerLeft <= 1) {
+            containerValid = false;
+         } else {
+            *containerAt++ = ';';
+            *containerAt = '\0';
+            containerLeft--;
+         }
+      }
+      firstMembership = false;
+
+      char* groupShort = CGroup_filterName(group);
+      if (groupShort && shortValid) {
+         const int wrote = snprintf(shortAt, shortLeft, "%s", groupShort);
+         if (wrote < 0 || (size_t)wrote >= shortLeft) {
+            shortValid = false;
+         } else {
+            shortAt += (size_t)wrote;
+            shortLeft -= (size_t)wrote;
+         }
+      } else {
+         shortValid = false;
+      }
+      free(groupShort);
+
+      char* groupContainer = CGroup_filterContainer(group);
+      if (groupContainer && containerValid) {
+         const int wrote = snprintf(containerAt, containerLeft, "%s", groupContainer);
+         if (wrote < 0 || (size_t)wrote >= containerLeft) {
+            containerValid = false;
+         } else {
+            containerAt += (size_t)wrote;
+            containerLeft -= (size_t)wrote;
+         }
+      } else {
+         containerValid = false;
+      }
+      free(groupContainer);
+   }
+
+   if (memberships == membershipAt && containerValid) {
+      outputContainer[0] = '/';
+      outputContainer[1] = '\0';
+   }
+
+   if (shortValid) {
+      Row_updateFieldWidth(CCGROUP, strlen(outputShort));
+      free_and_xStrdup(&process->cgroup_short, outputShort);
    } else {
       //CCGROUP is alias to normal CGROUP if shortening fails
       Row_updateFieldWidth(CCGROUP, strlen(process->cgroup));
@@ -1032,11 +1175,9 @@ static void LinuxProcessTable_readCGroupFile(LinuxProcess* process, openat_arg_t
       process->cgroup_short = NULL;
    }
 
-   char* container_short = CGroup_filterContainer(process->cgroup);
-   if (container_short) {
-      Row_updateFieldWidth(CONTAINER, strlen(container_short));
-      free_and_xStrdup(&process->container_short, container_short);
-      free(container_short);
+   if (containerValid) {
+      Row_updateFieldWidth(CONTAINER, strlen(outputContainer));
+      free_and_xStrdup(&process->container_short, outputContainer);
    } else {
       //CONTAINER is just "N/A" if shortening fails
       Row_updateFieldWidth(CONTAINER, strlen("N/A"));

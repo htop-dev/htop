@@ -24,6 +24,7 @@ in the source distribution for its full text.
 #include "Process.h"
 #include "ProvideCurses.h"
 #include "RichString.h"
+#include "Row.h"
 #include "RowField.h"
 #include "Scheduling.h"
 #include "Settings.h"
@@ -126,6 +127,7 @@ void Process_delete(Object* cast) {
    Process_done((Process*)cast);
    free(this->container_short);
    free(this->cgroup_short);
+   free(this->cgroup_memberships);
    free(this->cgroup);
    free(this->secattr);
    free(this);
@@ -275,18 +277,11 @@ static void LinuxProcess_rowWriteField(const Row* super, RichString* str, Proces
    case IO_READ_RATE:  Row_printRate(str, lp->io_rate_read_bps, coloring); return;
    case IO_WRITE_RATE: Row_printRate(str, lp->io_rate_write_bps, coloring); return;
    case IO_RATE: Row_printRate(str, LinuxProcess_totalIORate(lp), coloring); return;
-   case CGROUP:
-      xSnprintf(buffer, n, "%-*.*s ", Row_fieldWidths[CGROUP], Row_fieldWidths[CGROUP], lp->cgroup ? lp->cgroup : "N/A");
-      RichString_appendWide(str, attr, buffer);
-      return;
-   case CCGROUP:
-      xSnprintf(buffer, n, "%-*.*s ", Row_fieldWidths[CCGROUP], Row_fieldWidths[CCGROUP], lp->cgroup_short ? lp->cgroup_short : (lp->cgroup ? lp->cgroup : "N/A"));
-      RichString_appendWide(str, attr, buffer);
-      return;
-   case CONTAINER:
-      xSnprintf(buffer, n, "%-*.*s ", Row_fieldWidths[CONTAINER], Row_fieldWidths[CONTAINER], lp->container_short ? lp->container_short : "N/A");
-      RichString_appendWide(str, attr, buffer);
-      return;
+   case CGROUP: Row_printLeftAlignedField(str, attr, lp->cgroup ? lp->cgroup : "N/A", Row_fieldWidths[CGROUP]); return;
+   case CCGROUP: Row_printLeftAlignedField(str, attr,
+      lp->cgroup_short ? lp->cgroup_short : (lp->cgroup ? lp->cgroup : "N/A"), Row_fieldWidths[CCGROUP]); return;
+   case CONTAINER: Row_printLeftAlignedField(str, attr,
+      lp->container_short ? lp->container_short : "N/A", Row_fieldWidths[CONTAINER]); return;
    case OOM:
       if (lp->oom == UINT_MAX) {
          attr = CRT_colors[PROCESS_SHADOW];

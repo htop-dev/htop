@@ -14,6 +14,7 @@ in the source distribution for its full text.
 #include <limits.h> // IWYU pragma: keep
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #include "Macros.h"
 #include "XUtils.h"
@@ -120,6 +121,23 @@ static inline int RichString_writeFromWide(RichString* this, int attrs, const ch
    return (int)len;
 }
 
+static bool RichString_appendCombiningChar(RichString* this, int from, int pos, wchar_t character) {
+   if (pos <= from)
+      return false;
+
+   cchar_t* previous = &this->chptr[pos - 1];
+   size_t length = 0;
+   while (length < CCHARW_MAX && previous->chars[length])
+      length++;
+
+   if (length + 1 >= CCHARW_MAX)
+      return false;
+
+   previous->chars[length] = character;
+   previous->chars[length + 1] = L'\0';
+   return true;
+}
+
 int RichString_appendnWideColumns(RichString* this, int attrs, const char* data_c, size_t len, int* columns) {
    if (len < 1)
       return 0;
@@ -140,6 +158,16 @@ int RichString_appendnWideColumns(RichString* this, int attrs, const char* data_
    for (size_t j = 0; j < len; j++) {
       wchar_t c = iswprint(data[j]) ? data[j] : L'\xFFFD';
       int cwidth = wcwidth(c);
+      if (cwidth < 0) {
+         c = L'?';
+         cwidth = 1;
+      } else if (cwidth == 0 && !RichString_appendCombiningChar(this, from, pos, c)) {
+         c = L'?';
+         cwidth = 1;
+      } else if (cwidth == 0) {
+         continue;
+      }
+
       if (cwidth > *columns)
          break;
 
@@ -208,10 +236,47 @@ static inline int RichString_writeFromWide(RichString* this, int attrs, const ch
 }
 
 int RichString_appendnWideColumns(RichString* this, int attrs, const char* data_c, size_t len, int* columns) {
-   size_t minlen = MINIMUM(len, (size_t) *columns);
-   int written = RichString_writeFromWide(this, attrs, data_c, this->chlen, minlen);
-   *columns = written;
-   return written;
+   const int from = this->chlen;
+   int columnsWritten = 0;
+   int remaining = MAXIMUM(0, *columns);
+   size_t bytesWritten = 0;
+   bool hasBase = false;
+   mbstate_t state = { 0 };
+
+   while (bytesWritten < len) {
+      wchar_t character;
+      size_t byteCount = mbrtowc(&character, data_c + bytesWritten, len - bytesWritten, &state);
+      bool replacement = false;
+      if (byteCount == (size_t)-1 || byteCount == (size_t)-2) {
+         memset(&state, 0, sizeof(state));
+         character = L'?';
+         byteCount = 1;
+         replacement = true;
+      } else if (byteCount == 0) {
+         break;
+      }
+
+      int characterColumns = wcwidth(character);
+      if (characterColumns < 0 || (characterColumns == 0 && !hasBase)) {
+         character = L'?';
+         characterColumns = 1;
+         replacement = true;
+      }
+      if (characterColumns > remaining)
+         break;
+
+      const char* output = replacement ? "?" : data_c + bytesWritten;
+      const size_t outputLen = replacement ? 1 : byteCount;
+      RichString_writeFromWide(this, attrs, output, this->chlen, outputLen);
+      bytesWritten += byteCount;
+      columnsWritten += characterColumns;
+      remaining -= characterColumns;
+      if (characterColumns > 0)
+         hasBase = true;
+   }
+
+   *columns = columnsWritten;
+   return this->chlen - from;
 }
 
 static inline int RichString_writeFromAscii(RichString* this, int attrs, const char* data_c, int from, size_t len) {
