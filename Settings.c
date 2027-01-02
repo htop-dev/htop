@@ -24,10 +24,12 @@ in the source distribution for its full text.
 #include "CRT.h"
 #include "DynamicColumn.h"
 #include "DynamicScreen.h"
+#include "Hashtable.h"
 #include "Macros.h"
 #include "Meter.h"
 #include "Platform.h"
 #include "Process.h"
+#include "RowField.h"
 #include "Table.h"
 #include "XUtils.h"
 
@@ -212,20 +214,13 @@ static void Settings_defaultMeters(Settings* this, const Machine* host) {
    this->hColumns[1].modes[r++] = TEXT_METERMODE;
 }
 
-static const char* toFieldName(Hashtable* columns, int id, bool* enabled) {
-   if (id < 0) {
-      if (enabled)
-         *enabled = false;
+static const char* toFieldName(Hashtable* columns, int id) {
+   if (id < 0)
       return NULL;
-   }
    if (id >= ROW_DYNAMIC_FIELDS) {
       const DynamicColumn* column = DynamicColumn_lookup(columns, id);
-      if (enabled)
-         *enabled = column ? column->enabled : false;
       return column ? column->name : NULL;
    }
-   if (enabled)
-      *enabled = true;
    return Process_fields[id].name;
 }
 
@@ -233,7 +228,7 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
    if (isdigit((unsigned char)str[0])) {
       // This "+1" is for compatibility with the older enum format.
       int id = atoi(str) + 1;
-      if (toFieldName(columns, id, NULL)) {
+      if (toFieldName(columns, id)) {
          return id;
       }
    } else {
@@ -254,7 +249,7 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
       }
       // Fallback to iterative scan of table of fields by-name.
       for (int p = 1; p < LAST_PROCESSFIELD; p++) {
-         const char* pName = toFieldName(columns, p, NULL);
+         const char* pName = toFieldName(columns, p);
          if (pName && strcmp(pName, str) == 0)
             return p;
       }
@@ -264,7 +259,7 @@ static int toFieldIndex(Hashtable* columns, const char* str) {
 
 // Keys from LAST_PROCESSFIELD upwards are dynamic columns (e.g. pcp-htop screens)
 static bool ScreenSettings_isValidSortKey(Hashtable* columns, int key) {
-   return key > 0 && toFieldName(columns, key, NULL) != NULL;
+   return key > 0 && toFieldName(columns, key) != NULL;
 }
 
 static int ScreenSettings_defaultSortDirection(int key) {
@@ -296,6 +291,31 @@ static void ScreenSettings_readFields(ScreenSettings* ss, Hashtable* columns, co
          ss->flags |= Process_fields[id].flags;
    }
    String_freeArray(ids);
+}
+
+static void ScreenSettings_validateFields(ScreenSettings* ss, const Settings* settings) {
+   if (!ss->table) {
+      // An unavailable dynamic screen also uses the process table.
+      if (!ss->fields[0])
+         ScreenSettings_readFields(ss, settings->dynamicColumns, "PID Command");
+      return;
+   }
+
+   // A previous run without this instance table may have saved process fields.
+   size_t count = 0;
+   for (const RowField* field = ss->fields; *field; field++) {
+      const DynamicColumn* column = DynamicColumn_lookup(settings->dynamicColumns, *field);
+      if (column && column->table == ss->table)
+         ss->fields[count++] = *field;
+   }
+   ss->fields[count] = NULL_FIELD;
+   ss->flags = 0;
+
+   ht_key_t key;
+   if (!count && DynamicScreen_search(settings->dynamicScreens, ss->dynamic, &key)) {
+      const DynamicScreen* screen = Hashtable_get(settings->dynamicScreens, key);
+      ScreenSettings_readFields(ss, settings->dynamicColumns, screen->columnKeys);
+   }
 }
 
 static ScreenSettings* Settings_initScreenSettings(ScreenSettings* ss, Settings* this, const char* columns) {
@@ -420,18 +440,28 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       didReadAny = true;
       size_t nOptions;
       char** option = String_split(line, '=', &nOptions);
-      free (line);
-      if (nOptions < 2) {
+      bool isScreen = String_startsWith(line, "screen:") && strchr(line, '=');
+      free(line);
+      if (isScreen) {
+         // String_split omits the empty value in "screen:Name=".
+         screen = Settings_newScreen(this, &(const ScreenDefaults) {
+            .name = option[0] + 7,
+            .columns = option[1] ? option[1] : "",
+         });
+      } else if (nOptions < 2) {
          String_freeArray(option);
          continue;
-      }
-      if (String_eq(option[0], "config_reader_min_version")) {
+      } else if (String_eq(option[0], "config_reader_min_version")) {
          this->config_version = atoi(option[1]);
          if (this->config_version > CONFIG_READER_MIN_VERSION) {
             // the version of the config file on disk is newer than what we can read
             fprintf(stderr, "WARNING: %s specifies configuration format\n", fileName);
             fprintf(stderr, "         version v%d, but this %s binary only supports up to version v%d.\n", this->config_version, PACKAGE, CONFIG_READER_MIN_VERSION);
             fprintf(stderr, "         The configuration file will be downgraded to v%d when %s exits.\n", CONFIG_READER_MIN_VERSION, PACKAGE);
+            // Discard any screens parsed before the version check.
+            while (this->nScreens)
+               ScreenSettings_delete(this->screens[--this->nScreens]);
+            this->screens[0] = NULL;
             String_freeArray(option);
             fclose(fp);
             return false;
@@ -597,8 +627,6 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       } else if (String_eq(option[0], "topology_affinity")) {
          this->topologyAffinity = !!atoi(option[1]);
       #endif
-      } else if (String_startsWith(option[0], "screen:")) {
-         screen = Settings_newScreen(this, &(const ScreenDefaults) { .name = option[0] + 7, .columns = option[1] });
       } else if (String_eq(option[0], ".sort_key")) {
          if (screen) {
             int key = toFieldIndex(this->dynamicColumns, option[1]);
@@ -630,6 +658,7 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       } else if (String_eq(option[0], ".dynamic")) {
          if (screen) {
             free_and_xStrdup(&screen->dynamic, option[1]);
+            screen->table = NULL;
             Platform_addDynamicScreen(screen);
          }
       }
@@ -687,6 +716,7 @@ static bool Settings_read(Settings* this, const char* fileName, const Machine* h
       ScreenSettings* ss = this->screens[i];
       if (!ss)
          continue;
+      ScreenSettings_validateFields(ss, this);
       if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->sortKey))
          ss->sortKey = PID;
       if (!ScreenSettings_isValidSortKey(this->dynamicColumns, ss->treeSortKey))
@@ -714,13 +744,13 @@ static void writeFields(OutputFunc of, FILE* fp,
    const char* sep = "";
    for (unsigned int i = 0; fields[i]; i++) {
       if (fields[i] < LAST_PROCESSFIELD && byName) {
-         const char* pName = toFieldName(columns, fields[i], NULL);
+         const char* pName = toFieldName(columns, fields[i]);
          of(fp, "%s%s", sep, pName);
       } else if (fields[i] >= LAST_PROCESSFIELD && byName) {
-         bool enabled;
-         const char* pName = toFieldName(columns, fields[i], &enabled);
-         if (enabled)
-            of(fp, "%sDynamic(%s)", sep, pName);
+         const char* pName = toFieldName(columns, fields[i]);
+         if (!pName)
+            continue;
+         of(fp, "%sDynamic(%s)", sep, pName);
       } else {
          // This "-1" is for compatibility with the older enum format.
          of(fp, "%s%d", sep, (int) fields[i] - 1);
@@ -733,7 +763,7 @@ static void writeFields(OutputFunc of, FILE* fp,
 // Dynamic columns are stored by name as Dynamic(name), as in writeFields()
 static void Settings_writeSortKey(OutputFunc of, FILE* fp, const char* setting,
                                   Hashtable* columns, int key, char separator) {
-   const char* name = toFieldName(columns, key, NULL);
+   const char* name = toFieldName(columns, key);
    if (!name)
       return;
 

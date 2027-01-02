@@ -165,7 +165,7 @@ Htop_Reaction Action_setSortKey(Settings* settings, ProcessField sortKey) {
 
 static bool Action_writeableProcess(State* st) {
    const Settings* settings = st->host->settings;
-   bool readonly = Settings_isReadonly() || settings->ss->dynamic;
+   bool readonly = Settings_isReadonly() || settings->ss->dynamic || !settings->ss->fields[0];
    return !readonly;
 }
 
@@ -624,6 +624,9 @@ static Htop_Reaction actionShowLocks(State* st) {
 
 #if defined(HAVE_BACKTRACE_SCREEN)
 static Htop_Reaction actionBacktrace(State *st) {
+   if (!st->host->settings->ss->fields[0])
+      return HTOP_OK;
+
    Process* selectedProcess = (Process *) Panel_getSelected((Panel *)st->mainPanel);
    const Vector* allProcesses = st->mainPanel->super.items;
 

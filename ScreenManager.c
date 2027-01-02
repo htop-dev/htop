@@ -319,13 +319,14 @@ void ScreenManager_run(ScreenManager* this, Panel** lastFocus, int* lastKey, con
                   for (size_t i = 0; i < this->panelCount; i++) {
                      Panel* panel = (Panel*) Vector_get(this->panels, i);
                      if (mevent.x >= panel->x && mevent.x <= panel->x + panel->w) {
-                        if (mevent.y == panel->y) {
+                        const int headerHeight = Panel_headerHeight(panel);
+                        if (headerHeight && mevent.y == panel->y) {
                            ch = EVENT_HEADER_CLICK(mevent.x - panel->x);
                            break;
                         } else if (settings->screenTabs && mevent.y == panel->y - 1) {
                            ch = EVENT_SCREEN_TAB_CLICK(mevent.x);
                            break;
-                        } else if (mevent.y > panel->y && mevent.y <= panel->y + panel->h) {
+                        } else if (mevent.y >= panel->y + headerHeight && mevent.y <= panel->y + panel->h) {
                            ch = KEY_MOUSE;
                            if (panel == panelFocus || this->allowFocusChange) {
                               bool changingFocus = (i != focus);
@@ -335,7 +336,7 @@ void ScreenManager_run(ScreenManager* this, Panel** lastFocus, int* lastKey, con
                               focus = i;
                               panelFocus = panel;
                               const Object* oldSelection = Panel_getSelected(panel);
-                              Panel_setSelected(panel, mevent.y - panel->y + panel->scrollV - 1);
+                              Panel_setSelected(panel, mevent.y - panel->y - headerHeight + panel->scrollV);
                               if (!changingFocus && Panel_getSelected(panel) == oldSelection) {
                                  ch = KEY_RECLICK;
                               }

@@ -80,7 +80,7 @@ void Row_display(const Object* cast, RichString* out) {
          out->highlightAttr = CRT_colors[PROCESS_NEW];
    }
 
-   assert(RichString_size(out) > 0);
+   assert(!fields[0] || RichString_size(out) > 0);
 }
 
 void Row_setPidColumnWidth(pid_t maxPid) {

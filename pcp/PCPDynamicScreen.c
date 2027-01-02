@@ -26,7 +26,7 @@ in the source distribution for its full text.
 
 
 static char* formatFields(PCPDynamicScreen* screen) {
-   char* columns = strdup("");
+   char* columns = xStrdup("");
 
    for (size_t j = 0; j < screen->totalColumns; j++) {
       const PCPDynamicColumn* column = screen->columns[j];
@@ -35,6 +35,11 @@ static char* formatFields(PCPDynamicScreen* screen) {
       char* prefix = columns;
       xAsprintf(&columns, "%s Dynamic(%s)", prefix, column->super.name);
       free(prefix);
+   }
+
+   if (!columns[0] && screen->totalColumns) {
+      free(columns);
+      xAsprintf(&columns, "Dynamic(%s)", screen->columns[0]->super.name);
    }
 
    return columns;
@@ -55,8 +60,8 @@ static void PCPDynamicScreens_appendDynamicColumns(PCPDynamicScreens* screens, P
          columns->cursor++;
          Platform_addMetric(metric, column->metricName);
 
-         ht_key_t id = (ht_key_t) columns->count + LAST_PROCESSFIELD;
-         Hashtable_put(columns->table, id, column);
+         column->field = (ht_key_t) columns->count + LAST_PROCESSFIELD;
+         Hashtable_put(columns->table, column->field, column);
          columns->count++;
 
          if (j == 0) {
@@ -415,6 +420,6 @@ void PCPDynamicScreens_addAvailableColumns(Panel* availableColumns, Hashtable* s
          pmsprintf(description, sizeof(description), "%s - %s", title, text);
       else
          pmsprintf(description, sizeof(description), "%s", title);
-      Panel_add(availableColumns, (Object*) ListItem_new(description, j));
+      Panel_add(availableColumns, (Object*) ListItem_new(description, column->field));
    }
 }
